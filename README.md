@@ -116,7 +116,7 @@ The function's secrets are set on the Supabase project, not here:
 on the website stop opening.
 
 ```bash
-npm run functions:check   # deno check, all three functions
+npm run functions:check   # deno check, all four functions
 npm run functions:deploy  # read-meal, write-coach, account; uses the Supabase CLI login
 ```
 
