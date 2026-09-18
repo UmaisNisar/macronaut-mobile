@@ -26,8 +26,18 @@ function TodayWidget(props: TodayWidgetProps, environment: WidgetEnvironment) {
   const violet = dark ? "#9C88FF" : "#6A4EF0";
   const peach = "#FF8A5B";
   const background = dark ? "#1E1830" : "#F7F5FF";
-  // Thousands by hand: the widget runtime is not promised Intl.
-  const grouped = (n: number) => String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+  // Thousands by hand: the widget runtime is not promised Intl. And no
+  // regular expression: this function travels as text, and the backslashes
+  // a regex needs do not survive the trip.
+  const grouped = (n: number) => {
+    const digits = String(Math.round(n));
+    let out = "";
+    for (let i = 0; i < digits.length; i++) {
+      if (i > 0 && (digits.length - i) % 3 === 0) out += ",";
+      out += digits[i];
+    }
+    return out;
+  };
   const left = props.target - props.eaten;
   const over = left < 0;
   const value = grouped(Math.abs(left));
