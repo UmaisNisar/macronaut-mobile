@@ -324,8 +324,9 @@ export async function readAchievements(db: Db): Promise<Unlocked[]> {
 
 /**
  * A write the server has not confirmed. `add_food` carries the whole row;
- * `update_food` the columns a second reading changed; `delete_food` names
- * the meal; `recompute_day` asks for that date's
+ * `update_food` the columns a second reading or an edit changed;
+ * `save_correction` the numbers an edit taught (a food_corrections row, so
+ * the next reading of that food uses them); `delete_food` names the meal; `recompute_day` asks for that date's
  * `daily_logs` row to be rebuilt once the meals ahead of it have landed;
  * `set_coach` puts a coach note on a day; `unlock` records a badge.
  * Weigh-ins are named by their date, which is unique per person — the
@@ -340,6 +341,7 @@ export type OutboxOp = {
   op:
     | "add_food"
     | "update_food"
+    | "save_correction"
     | "delete_food"
     | "recompute_day"
     | "set_coach"
@@ -805,13 +807,21 @@ async function patchLocalFood(t: RawDriver, id: string, columns: Row): Promise<I
  * meal and time stay, so it keeps its place in the day. False when the
  * meal is no longer on the phone.
  */
-export async function updateFood(db: Db, id: string, columns: Row, at: string): Promise<boolean> {
+export async function updateFood(
+  db: Db,
+  id: string,
+  columns: Row,
+  at: string,
+  /** An edit by hand also teaches Momo the food; it goes up with the change. */
+  correction?: Row,
+): Promise<boolean> {
   let found = false;
   await db.tx(async (t) => {
     const date = await patchLocalFood(t, id, columns);
     if (!date) return;
     found = true;
     await enqueue(t, "update_food", id, columns, at);
+    if (correction) await enqueueLatest(t, "save_correction", String(correction.name_key), correction, at);
     await enqueueRecompute(t, date, at);
     await recomputeLocalDay(t, date, at);
   });

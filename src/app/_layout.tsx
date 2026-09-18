@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import { View } from "react-native";
+import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { DarkTheme, DefaultTheme, Stack, ThemeProvider, type ErrorBoundaryProps } from "expo-router";
 import { Pressable, Text } from "react-native";
 import * as SplashScreen from "expo-splash-screen";
@@ -64,19 +65,21 @@ export default function RootLayout() {
   };
 
   return (
-    <AuthProvider>
-      <LocalDataProvider>
-        <ThemeProvider value={navTheme}>
-          <View style={{ flex: 1, backgroundColor: p.background }}>
-            <CandyBackground />
-            <StatusBar style={p.dark ? "light" : "dark"} />
-            <ToastProvider>
-              <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: "transparent" } }} />
-            </ToastProvider>
-          </View>
-        </ThemeProvider>
-      </LocalDataProvider>
-    </AuthProvider>
+    <GestureHandlerRootView style={{ flex: 1 }}>
+      <AuthProvider>
+        <LocalDataProvider>
+          <ThemeProvider value={navTheme}>
+            <View style={{ flex: 1, backgroundColor: p.background }}>
+              <CandyBackground />
+              <StatusBar style={p.dark ? "light" : "dark"} />
+              <ToastProvider>
+                <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: "transparent" } }} />
+              </ToastProvider>
+            </View>
+          </ThemeProvider>
+        </LocalDataProvider>
+      </AuthProvider>
+    </GestureHandlerRootView>
   );
 }
 

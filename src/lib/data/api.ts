@@ -82,6 +82,11 @@ export const remote: Remote = {
     if (error) fail("update a meal", error, status);
   },
 
+  async saveCorrection(row) {
+    const { error, status } = await supabase.from("food_corrections").upsert(row, { onConflict: "user_id,name_key" });
+    if (error) fail("remember a correction", error, status);
+  },
+
   async deleteFood(id) {
     const { error, status } = await supabase.from("food_entries").delete().eq("id", id);
     if (error) fail("remove a meal", error, status);

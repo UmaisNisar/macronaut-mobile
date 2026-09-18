@@ -1,10 +1,15 @@
 import { useState } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
+
+import ReanimatedSwipeable from "react-native-gesture-handler/ReanimatedSwipeable";
 
 import { EmptyNest } from "@/components/kit";
+import { MealSheet } from "@/components/meal-sheet";
 import { useToast } from "@/components/toast";
+import { useUndo } from "@/components/undo";
 import { mix } from "@/lib/color";
 import { useLocalData } from "@/lib/data/local-data";
+import { todayIso } from "@/lib/date";
 import { saved, tap } from "@/lib/haptics";
 import { MEAL_SLOTS, type FoodEntry, type MealSlot } from "@/lib/schemas";
 import { FONT, RADIUS, useTheme, type Palette } from "@/lib/theme";
@@ -12,8 +17,9 @@ import { FONT, RADIUS, useTheme, type Palette } from "@/lib/theme";
 /**
  * Today's plate, grouped by meal — the website's `MealTimeline`.
  *
- * Each meal can be removed, and one the food table guessed can be sent to
- * the model for a proper reading. A meal still waiting to reach the server says so
+ * A tap on a meal opens what can be done to it (meal-sheet.tsx); a swipe to
+ * the left removes it; and one the food table guessed can be sent to the
+ * model for a proper reading from its GUESS tag. A meal still waiting to reach the server says so
  * while the phone is offline, and one the server refused says why, so
  * nothing on this list is quietly not saved.
  */
@@ -51,6 +57,29 @@ export function MealTimeline({
   state?: MealState;
 }) {
   const p = useTheme();
+  const { reread, editMeal, moveMeal, logAgain } = useLocalData();
+  const toast = useToast();
+  const undo = useUndo();
+  const [open, setOpen] = useState<FoodEntry | null>(null);
+  const [trying, setTrying] = useState<ReadonlySet<string>>(new Set());
+
+  async function retry(entry: FoodEntry) {
+    tap();
+    setTrying((t) => new Set(t).add(entry.id));
+    const result = await reread(entry);
+    setTrying((t) => {
+      const next = new Set(t);
+      next.delete(entry.id);
+      return next;
+    });
+    if ("error" in result) {
+      toast.show(result.error);
+      return;
+    }
+    saved();
+    toast.show(`Momo re-read it: ${result.entry.name} · ${Math.round(result.entry.calories)} kcal`);
+  }
+
   const groups = MEAL_SLOTS.map((meal) => ({ meal, items: entries.filter((e) => e.meal === meal) })).filter(
     (g) => g.items.length > 0,
   );
@@ -85,6 +114,9 @@ export function MealTimeline({
                   entry={entry}
                   soft={meta.soft}
                   onRemove={onRemove}
+                  onOpen={onRemove ? setOpen : undefined}
+                  trying={trying.has(entry.id)}
+                  onRetry={() => void retry(entry)}
                   note={
                     state.refused?.has(entry.id)
                       ? { text: `Not saved: ${state.refused.get(entry.id)}`, alarm: true }
@@ -98,6 +130,26 @@ export function MealTimeline({
           </View>
         );
       })}
+      {onRemove ? (
+        <MealSheet
+          entry={open}
+          onClose={() => setOpen(null)}
+          onEdit={async (entry, input) => {
+            const problem = await editMeal(entry, input);
+            if (!problem) {
+              saved();
+              toast.show(`Saved — Momo will remember ${input.name}`);
+            }
+            return problem;
+          }}
+          onMove={(entry, meal) => void moveMeal(entry, meal)}
+          onRepeat={(entry) =>
+            void logAgain(entry, todayIso()).then(({ added }) => undo.logged(added, "Logged again:"))
+          }
+          onReread={(entry) => void retry(entry)}
+          onRemove={onRemove}
+        />
+      ) : null}
     </View>
   );
 }
@@ -106,36 +158,55 @@ function FoodSticker({
   entry,
   soft,
   onRemove,
+  onOpen,
+  trying,
+  onRetry,
   note,
 }: {
   entry: FoodEntry;
   soft: string;
   onRemove?: (entry: FoodEntry) => void;
+  /** Open the meal's sheet; left out where the list is only for looking. */
+  onOpen?: (entry: FoodEntry) => void;
+  trying: boolean;
+  onRetry: () => void;
   note: { text: string; alarm: boolean } | null;
 }) {
   const p = useTheme();
-  const { reread } = useLocalData();
-  const toast = useToast();
-  const [trying, setTrying] = useState(false);
-
-  async function retry() {
-    tap();
-    setTrying(true);
-    const result = await reread(entry);
-    setTrying(false);
-    if ("error" in result) {
-      toast.show(result.error);
-      return;
-    }
-    saved();
-    toast.show(`Momo re-read it: ${result.entry.name} · ${Math.round(result.entry.calories)} kcal`);
-  }
-
-  return (
-    <View
-      style={[
+  const sticker = (
+    <Pressable
+      onPress={onOpen ? () => onOpen(entry) : undefined}
+      onLongPress={
+        onOpen
+          ? () => {
+              tap();
+              onOpen(entry);
+            }
+          : undefined
+      }
+      disabled={!onOpen}
+      // One element for a screen reader, with removing and re-reading as its
+      // actions. In a browser a button may not hold buttons, so there it is
+      // only clickable.
+      accessibilityRole={onOpen && Platform.OS !== "web" ? "button" : undefined}
+      accessibilityLabel={onOpen ? `${entry.name}, ${Math.round(entry.calories)} kcal. Edit, move or remove` : undefined}
+      accessibilityActions={
+        onOpen
+          ? [
+              { name: "activate" },
+              ...(onRemove ? [{ name: "remove", label: "Remove" }] : []),
+              ...(entry.source === "estimator" ? [{ name: "retry", label: "Have the AI read it again" }] : []),
+            ]
+          : undefined
+      }
+      onAccessibilityAction={(e) => {
+        if (e.nativeEvent.actionName === "activate") onOpen?.(entry);
+        else if (e.nativeEvent.actionName === "remove") onRemove?.(entry);
+        else if (e.nativeEvent.actionName === "retry") onRetry();
+      }}
+      style={({ pressed }) => [
         styles.food,
-        { backgroundColor: p.card, boxShadow: `0px 3px 0px 0px ${soft}` },
+        { backgroundColor: pressed ? mix(soft, 35, p.card) : p.card, boxShadow: `0px 3px 0px 0px ${soft}` },
       ]}
     >
       <View style={[styles.foodEmoji, { backgroundColor: soft }]}>
@@ -157,7 +228,7 @@ function FoodSticker({
               label that names a problem and offers no fix is a complaint. */}
           {entry.source === "estimator" ? (
             <Pressable
-              onPress={() => void retry()}
+              onPress={onRetry}
               disabled={trying}
               accessibilityRole="button"
               accessibilityLabel={`${entry.name} was guessed offline. Have Momo’s AI read it again`}
@@ -192,7 +263,24 @@ function FoodSticker({
           <Text style={[styles.removeGlyph, { color: p.inkSoft }]}>✕</Text>
         </Pressable>
       ) : null}
-    </View>
+    </Pressable>
+  );
+  if (!onRemove) return sticker;
+  // Swiped far enough to the left, it goes — with the same undo as the ✕.
+  return (
+    <ReanimatedSwipeable
+      friction={1.6}
+      rightThreshold={96}
+      overshootRight={false}
+      renderRightActions={() => (
+        <View style={[styles.swipe, { backgroundColor: p.destructive }]}>
+          <Text style={styles.swipeText}>Remove</Text>
+        </View>
+      )}
+      onSwipeableOpen={() => onRemove(entry)}
+    >
+      {sticker}
+    </ReanimatedSwipeable>
   );
 }
 
@@ -241,5 +329,7 @@ const styles = StyleSheet.create({
   foodKcal: { fontFamily: FONT.display, fontSize: 16 },
   note: { fontFamily: FONT.bodySemi, fontSize: 11, marginTop: 4 },
   remove: { width: 32, height: 32, borderRadius: 16, alignItems: "center", justifyContent: "center", marginLeft: -4 },
+  swipe: { flex: 1, minWidth: 110, borderRadius: RADIUS.flat, marginLeft: 8, alignItems: "flex-end", justifyContent: "center", paddingHorizontal: 20 },
+  swipeText: { fontFamily: FONT.bodyBold, fontSize: 14, color: "#fff" },
   removeGlyph: { fontFamily: FONT.bodyBold, fontSize: 13 },
 });

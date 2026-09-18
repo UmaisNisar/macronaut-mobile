@@ -313,6 +313,7 @@ describe("pull", () => {
       // A pull never writes.
       insertFood: unexpected,
       updateFood: unexpected,
+      saveCorrection: unexpected,
       deleteFood: unexpected,
       upsertDay: unexpected,
       setCoach: unexpected,

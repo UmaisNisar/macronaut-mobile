@@ -21,6 +21,7 @@ export function fakeServer(seed: {
   const goals = new Map<string, Row>(seed.goals.map((g) => [g.effective_from, g]));
   const weights = new Map<string, Row>((seed.weights ?? []).map((w) => [w.logged_on, w]));
   const reports = new Map<string, Row>();
+  const corrections = new Map<string, Row>();
   let made = 0;
   const food = new Map<string, Row>((seed.food ?? []).map((r) => [r.id, r]));
   const achievements = new Map<string, Row>((seed.achievements ?? []).map((r) => [r.key, r]));
@@ -121,6 +122,11 @@ export function fakeServer(seed: {
       const before = food.get(id);
       if (before) food.set(id, { ...before, ...columns });
     },
+    async saveCorrection(row) {
+      gate(`correction ${row.name_key}`);
+      owned(row, "food_corrections");
+      corrections.set(String(row.name_key), row);
+    },
     async deleteFood(id) {
       gate(`delete ${id}`);
       food.delete(id);
@@ -162,5 +168,5 @@ export function fakeServer(seed: {
     },
   };
 
-  return { remote, food, daily, achievements, weights, goals, profile, reports, calls, state };
+  return { remote, food, daily, achievements, weights, goals, profile, reports, corrections, calls, state };
 }

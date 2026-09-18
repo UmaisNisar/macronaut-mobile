@@ -49,6 +49,8 @@ import {
   entriesFromPhoto,
   entriesFromReading,
   repeatEntry,
+  correctionRow,
+  editedColumns,
   rereadColumns,
   rereadText,
   restoredEntry,
@@ -60,7 +62,7 @@ import { reminderMessage, reminderTimes } from "@/lib/reminders";
 import { dismissFailedPhotos, drainPhotos, queuePhoto, readPhotoQueue } from "@/lib/photo-queue";
 import { accountCall, readMeal, writeCoach, writeReport, writeWeightCoach, type KeyStatus } from "@/lib/data/reader";
 import { toFood } from "@/lib/data/rows";
-import type { FoodEntry, OnboardingInput } from "@/lib/schemas";
+import { EditFoodInput, type FoodEntry, type MealSlot, type OnboardingInput } from "@/lib/schemas";
 import { onboardingProblem, setUpAccount } from "@/lib/onboarding";
 import { openLocalDb } from "@/lib/db/open";
 import { todayIso } from "@/lib/date";
@@ -129,6 +131,14 @@ type LocalData = {
    * sits. Needs signal; a reading no better than the guess changes nothing.
    */
   reread: (entry: FoodEntry) => Promise<{ entry: FoodEntry } | { error: string }>;
+  /**
+   * Set a meal's numbers by hand — the website's pencil. The meal becomes
+   * `manual`, and Momo remembers the food for next time. Null when saved,
+   * or why not.
+   */
+  editMeal: (entry: FoodEntry, input: Omit<EditFoodInput, "id">) => Promise<string | null>;
+  /** Put a meal under another heading, nothing else changed. */
+  moveMeal: (entry: FoodEntry, meal: MealSlot) => Promise<void>;
   /**
    * Write today's coach note and keep it on the day. Null when there is a
    * note (or the template, if the model had nothing); a message when the
@@ -468,6 +478,30 @@ export function LocalDataProvider({ children }: { children: ReactNode }) {
     [ready, status, afterWrite],
   );
 
+  const editMeal = useCallback(
+    async (entry: FoodEntry, input: Omit<EditFoodInput, "id">): Promise<string | null> => {
+      if (!ready || !userId) return NOT_READY;
+      const parsed = EditFoodInput.safeParse({ ...input, id: entry.id });
+      if (!parsed.success) return "Check those values — every number needs to be zero or more, and the name can’t be empty.";
+      const { id: _id, ...clean } = parsed.data;
+      const at = new Date().toISOString();
+      const columns = editedColumns(clean);
+      if (!(await updateFood(ready, entry.id, columns, at, correctionRow(userId, columns, at)))) return "That entry no longer exists.";
+      afterWrite();
+      return null;
+    },
+    [ready, userId, afterWrite],
+  );
+
+  const moveMeal = useCallback(
+    async (entry: FoodEntry, meal: MealSlot) => {
+      if (!ready || entry.meal === meal) return;
+      await updateFood(ready, entry.id, { meal }, new Date().toISOString());
+      afterWrite();
+    },
+    [ready, afterWrite],
+  );
+
   const askCoach = useCallback(
     async (context: DailyCoachContext, signature: string, date: string): Promise<string | null> => {
       if (!ready) return NOT_READY;
@@ -739,6 +773,8 @@ export function LocalDataProvider({ children }: { children: ReactNode }) {
     readingPhotos,
     logAgain,
     reread,
+    editMeal,
+    moveMeal,
     askCoach,
     remove,
     restore,

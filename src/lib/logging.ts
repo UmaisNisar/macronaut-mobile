@@ -1,9 +1,10 @@
 import { estimateFromText } from "@/lib/ai/estimator";
 import type { Row } from "@/lib/data/rows";
 import type { Iso } from "@/lib/date";
+import { foodKey } from "@/lib/db/store";
 import { resolveFoodEmoji } from "@/lib/food-emoji";
 import { round } from "@/lib/nutrition";
-import type { AiFoodAnalysis, FoodEntry } from "@/lib/schemas";
+import type { AiFoodAnalysis, EditFoodInput, FoodEntry } from "@/lib/schemas";
 
 /**
  * What a meal becomes on its way into the database.
@@ -189,6 +190,48 @@ export function rereadColumns(reading: MealReading): { columns: Row } | { error:
       alternatives: best.alternatives,
       source: "ai",
     },
+  };
+}
+
+/**
+ * What an edit by hand changes — the website's updateFoodAction. Numbers you
+ * typed are yours, so the meal is marked `manual` and certain, and no longer
+ * a guess.
+ */
+export function editedColumns(input: Omit<EditFoodInput, "id">): Row {
+  return {
+    name: input.name,
+    quantity: input.quantity,
+    meal: input.meal,
+    calories: round(input.calories),
+    protein: round(input.protein, 1),
+    carbs: round(input.carbs, 1),
+    fat: round(input.fat, 1),
+    fiber: round(input.fiber, 1),
+    sugar: round(input.sugar, 1),
+    source: "manual",
+    confidence: "high",
+  };
+}
+
+/**
+ * The `food_corrections` row an edit leaves behind, so the next time this
+ * food is read it comes back with your numbers — the website's
+ * saveFoodCorrection, keyed the same way.
+ */
+export function correctionRow(owner: string, columns: Row, at: string): Row {
+  return {
+    user_id: owner,
+    name_key: foodKey(String(columns.name)),
+    name: columns.name,
+    quantity: columns.quantity,
+    calories: columns.calories,
+    protein: columns.protein,
+    carbs: columns.carbs,
+    fat: columns.fat,
+    fiber: columns.fiber,
+    sugar: columns.sugar,
+    updated_at: at,
   };
 }
 
