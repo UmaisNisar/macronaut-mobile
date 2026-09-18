@@ -1,7 +1,7 @@
 import type { Db } from "@/lib/db/driver";
-import { ack, applyPull, markFailed, pendingOps, readGoals, readProfile, type Window } from "@/lib/db/local";
+import { ack, applyPull, applyRange, markFailed, pendingOps, readGoals, readProfile, type Window } from "@/lib/db/local";
 import { toFood, type Row } from "@/lib/data/rows";
-import { addDays, type Iso } from "@/lib/date";
+import { addDays, endOfMonth, startOfMonth, type Iso } from "@/lib/date";
 import { dailyColumns, rollUp, targetsForDate } from "@/lib/rollup";
 
 /**
@@ -35,6 +35,8 @@ export type Remote = {
   setCoach(date: Iso, columns: Row): Promise<void>;
   /** Record a badge; one already recorded keeps its original date. */
   unlock(row: Row): Promise<void>;
+  /** Meals whose name contains `term`, newest first. */
+  searchFood(term: string, limit: number): Promise<Row[]>;
 };
 
 /**
@@ -93,6 +95,29 @@ export async function pull(
     remote.achievements(),
   ]);
   return applyPull(db, { profile, goals, weights, window, food, daily, achievements }, owner, now);
+}
+
+/** The days the calendar shows for a month: the month, and a week either side. */
+export function monthRange(month: Iso, today: Iso): Window {
+  const end = addDays(endOfMonth(month), 7);
+  return { start: addDays(startOfMonth(month), -7), end: end > today ? today : end };
+}
+
+/**
+ * An older month, fetched on demand: the Journal opening one from before the
+ * sync window. Kept on the phone afterwards, so the next visit is instant.
+ */
+export async function fetchMonth(
+  db: Db,
+  remote: Remote,
+  owner: string,
+  month: Iso,
+  today: Iso,
+  now: string = new Date().toISOString(),
+): Promise<boolean> {
+  const range = monthRange(month, today);
+  const [food, daily] = await Promise.all([remote.food(range.start, range.end), remote.daily(range.start, range.end)]);
+  return applyRange(db, owner, range, month, food, daily, now);
 }
 
 /**

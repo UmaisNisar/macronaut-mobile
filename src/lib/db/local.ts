@@ -8,7 +8,7 @@ import {
   toWeight,
   type Row,
 } from "@/lib/data/rows";
-import type { Iso } from "@/lib/date";
+import { addDays, type Iso } from "@/lib/date";
 import { dailyColumns, rollUp, targetsForDate } from "@/lib/rollup";
 import type {
   AiCoachNote,
@@ -145,23 +145,16 @@ export async function applyPull(
 
     // Meals and days are replaced inside the window only; older history the
     // phone already holds is left alone.
-    const { start, end } = pull.window;
-    await t.run("DELETE FROM food_entries WHERE log_date BETWEEN ? AND ?", [start, end]);
-    for (const f of pull.food) {
-      // OR REPLACE: a meal moved from a day outside the window into it keeps
-      // its id, and must not be left behind on its old day.
-      await t.run(
-        "INSERT OR REPLACE INTO food_entries (id, log_date, created_at, row) VALUES (?, ?, ?, ?)",
-        [f.id, f.log_date, f.created_at, JSON.stringify(f)],
-      );
+    await replaceRange(t, pull.window, pull.food, pull.daily);
+    // A phone that has not synced for longer than the window has a hole
+    // between its old copy and this one, so what it held before no longer
+    // counts as complete.
+    const lastEnd = await getMeta(t, "window_end");
+    if (lastEnd && lastEnd < addDays(pull.window.start, -1)) {
+      await setMeta(t, "covered_from", pull.window.start);
     }
-    await t.run("DELETE FROM daily_logs WHERE log_date BETWEEN ? AND ?", [start, end]);
-    for (const d of pull.daily) {
-      await t.run(
-        "INSERT OR REPLACE INTO daily_logs (id, log_date, row) VALUES (?, ?, ?)",
-        [d.id, d.log_date, JSON.stringify(d)],
-      );
-    }
+    await setMeta(t, "window_end", pull.window.end);
+    await widenCoverage(t, pull.window);
 
     // Anything written on the phone that the server has not got yet goes back
     // on top — otherwise a meal logged while this pull was in flight would be
@@ -172,6 +165,94 @@ export async function applyPull(
     applied = true;
   });
   return applied;
+}
+
+/** Make a run of days match the server's meals and rollups for them exactly. */
+async function replaceRange(t: RawDriver, { start, end }: Window, food: Row[], daily: Row[]): Promise<void> {
+  await t.run("DELETE FROM food_entries WHERE log_date BETWEEN ? AND ?", [start, end]);
+  for (const f of food) {
+    // OR REPLACE: a meal moved from a day outside the range into it keeps
+    // its id, and must not be left behind on its old day.
+    await t.run("INSERT OR REPLACE INTO food_entries (id, log_date, created_at, row) VALUES (?, ?, ?, ?)", [
+      f.id,
+      f.log_date,
+      f.created_at,
+      JSON.stringify(f),
+    ]);
+  }
+  await t.run("DELETE FROM daily_logs WHERE log_date BETWEEN ? AND ?", [start, end]);
+  for (const d of daily) {
+    await t.run("INSERT OR REPLACE INTO daily_logs (id, log_date, row) VALUES (?, ?, ?)", [
+      d.id,
+      d.log_date,
+      JSON.stringify(d),
+    ]);
+  }
+}
+
+/**
+ * The phone holds every day from `covered_from` up to today: the sync window,
+ * and anything older it has kept since, for as long as syncs have followed
+ * one another with no gap.
+ */
+async function widenCoverage(t: RawDriver, range: Window): Promise<void> {
+  const from = await getMeta(t, "covered_from");
+  if (!from || range.start < from) await setMeta(t, "covered_from", range.start);
+}
+
+const monthKey = (iso: Iso) => iso.slice(0, 7);
+
+/**
+ * What the phone can show without asking: every day from `from` on, and
+ * whole months fetched on their own when someone opened them.
+ */
+export type Coverage = { from: Iso | null; months: Set<string> };
+
+export async function readCoverage(db: Db): Promise<Coverage> {
+  const [from, months] = await Promise.all([getMeta(db, "covered_from"), getMeta(db, "fetched_months")]);
+  return { from, months: new Set(months ? (JSON.parse(months) as string[]) : []) };
+}
+
+export function isCovered(c: Coverage, iso: Iso): boolean {
+  return (c.from !== null && iso >= c.from) || c.months.has(monthKey(iso));
+}
+
+/**
+ * A month older than the sync window, fetched when someone opens it — with a
+ * week either side, as the calendar shows them. Replaced exactly like a
+ * pull's window, and remembered, so the next visit is instant.
+ */
+export async function applyRange(
+  db: Db,
+  owner: string,
+  range: Window,
+  month: Iso,
+  food: Row[],
+  daily: Row[],
+  at: string,
+): Promise<boolean> {
+  let applied = false;
+  await db.tx(async (t) => {
+    if ((await getMeta(t, "owner")) !== owner) return;
+    await replaceRange(t, range, food, daily);
+    const held = await getMeta(t, "fetched_months");
+    const months = new Set(held ? (JSON.parse(held) as string[]) : []);
+    months.add(monthKey(month));
+    await setMeta(t, "fetched_months", JSON.stringify([...months].sort()));
+    await reapplyPending(t, at);
+    applied = true;
+  });
+  return applied;
+}
+
+/** Meals whose name contains `term`, newest first — the website's search, over the phone's copy. */
+export async function searchFood(db: Db, term: string, limit: number): Promise<FoodEntry[]> {
+  const safe = term.replace(/[%_\\]/g, (c) => `\\${c}`);
+  const rows = await db.all<Stored>(
+    "SELECT row FROM food_entries WHERE json_extract(row, '$.name') LIKE ? ESCAPE '\\' ORDER BY log_date DESC, created_at DESC LIMIT ?",
+    [`%${safe}%`, limit],
+  );
+  return rows.map((r) => toFood(parse(r)));
 }
 
 export async function readProfile(db: Db): Promise<Profile | null> {

@@ -5,6 +5,8 @@ import { SafeAreaView } from "react-native-safe-area-context";
 
 import { CoachPanel } from "@/components/coach-panel";
 import { Composer } from "@/components/composer";
+import { DOCK_CLEARANCE } from "@/components/dock";
+import { stamp } from "@/components/screen";
 import { EnergyJar } from "@/components/energy-jar";
 import { LogAgain } from "@/components/log-again";
 import {
@@ -299,16 +301,10 @@ function Placeholder() {
 }
 
 /** A sync time as the phone's clock reads it: "3:42 pm", or "Mon 3:42 pm". */
-function stamp(iso: string): string {
-  const d = new Date(iso);
-  const time = d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-  const sameDay = d.toDateString() === new Date().toDateString();
-  return sameDay ? time : `${d.toLocaleDateString([], { weekday: "short" })} ${time}`;
-}
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: "transparent" },
-  content: { padding: 16, paddingBottom: 40, gap: 16 },
+  content: { padding: 16, paddingBottom: DOCK_CLEARANCE + 24, gap: 16 },
   header: { flexDirection: "row", alignItems: "center", gap: 12 },
   h1: { fontFamily: FONT.display, fontSize: 24, lineHeight: 29, letterSpacing: -0.36, marginTop: 2 },
   signOutWrap: { alignSelf: "center", marginTop: 8 },

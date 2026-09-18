@@ -83,6 +83,10 @@ export function fakeServer(seed: { profile: Row; goals: Row[]; food?: Row[]; dai
       const before = daily.get(date);
       if (before) daily.set(date, { ...before, ...columns });
     },
+    async searchFood(term) {
+      gate(`search ${term}`);
+      return [...food.values()].filter((r) => r.name.toLowerCase().includes(term.toLowerCase()));
+    },
     async unlock(row) {
       gate(`unlock ${row.key}`);
       if (!achievements.has(row.key)) achievements.set(row.key, row);

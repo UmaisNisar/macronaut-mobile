@@ -203,7 +203,37 @@ export function EmptyNest({
   );
 }
 
+/**
+ * The website's magnet: a small tinted tile with a label, a big number and
+ * an optional hint. Uncoloured tiles sit on the muted surface.
+ */
+export function Magnet({
+  label,
+  value,
+  hint,
+  color,
+  emoji,
+}: {
+  label: string;
+  value: string | number;
+  hint?: string;
+  color?: string;
+  emoji?: string;
+}) {
+  const p = useTheme();
+  return (
+    <View style={[styles.magnet, { backgroundColor: color ? mix(color, 14, p.card) : p.muted }]}>
+      <Label style={{ fontSize: 9 }}>{emoji ? `${emoji} ${label}` : label}</Label>
+      <Text style={[styles.magnetValue, { color: color ?? p.ink }]}>{value}</Text>
+      {hint ? <Text style={[styles.magnetHint, { color: p.inkSoft }]}>{hint}</Text> : null}
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
+  magnet: { flexGrow: 1, flexBasis: "45%", borderRadius: 16, paddingHorizontal: 14, paddingVertical: 12 },
+  magnetValue: { fontFamily: FONT.display, fontSize: 20, lineHeight: 22, marginTop: 4 },
+  magnetHint: { fontFamily: FONT.body, fontSize: 12, marginTop: 4 },
   heading: {
     flexDirection: "row",
     alignItems: "flex-start",

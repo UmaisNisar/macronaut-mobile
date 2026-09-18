@@ -100,6 +100,19 @@ export const remote: Remote = {
     if (error) fail("save a badge", error, status);
   },
 
+  async searchFood(term, limit) {
+    // Escape the LIKE wildcards so "100%" is a search, not a match-all.
+    const safe = term.replace(/[%_\\]/g, (c) => `\\${c}`);
+    const { data, error } = await supabase
+      .from("food_entries")
+      .select("*")
+      .ilike("name", `%${safe}%`)
+      .order("log_date", { ascending: false })
+      .limit(limit);
+    if (error) fail("search your meals", error);
+    return (data ?? []) as Row[];
+  },
+
   async upsertDay(row) {
     const { error, status } = await supabase
       .from("daily_logs")

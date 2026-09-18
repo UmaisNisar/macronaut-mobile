@@ -13,7 +13,7 @@ import { randomUUID } from "expo-crypto";
 
 import { useAuth } from "@/lib/auth";
 import { remote } from "@/lib/data/api";
-import { pull, push, retryDelayMs } from "@/lib/data/sync";
+import { fetchMonth, pull, push, retryDelayMs } from "@/lib/data/sync";
 import type { Db } from "@/lib/db/driver";
 import {
   claim,
@@ -26,6 +26,7 @@ import {
   readProfile,
   readWeights,
   saveCoach,
+  searchFood,
   syncedAt as readSyncedAt,
   unlockAchievements,
 } from "@/lib/db/local";
@@ -94,6 +95,13 @@ type LocalData = {
   remove: (entry: FoodEntry) => Promise<void>;
   /** Drop the writes the server refused, and the meals they carried. */
   discardRefused: () => Promise<void>;
+  /**
+   * Bring an older month onto the phone (the Journal opening one from before
+   * the sync window). Resolves false when there was no signal to do it.
+   */
+  openMonth: (month: string) => Promise<boolean>;
+  /** Meals by name: the server's whole history when there is signal, the phone's copy when not. */
+  searchMeals: (term: string) => Promise<FoodEntry[]>;
 };
 
 const Ctx = createContext<LocalData | null>(null);
@@ -329,6 +337,39 @@ export function LocalDataProvider({ children }: { children: ReactNode }) {
     [ready, afterWrite],
   );
 
+  const openMonth = useCallback(
+    async (month: string): Promise<boolean> => {
+      if (!ready || !userId) return false;
+      try {
+        if (await fetchMonth(ready, remote, userId, month, todayIso())) setRevision((r) => r + 1);
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    [ready, userId],
+  );
+
+  const searchMeals = useCallback(
+    async (term: string): Promise<FoodEntry[]> => {
+      if (!ready) return [];
+      const local = await searchFood(ready, term, 25);
+      if (status === "offline") return local;
+      try {
+        // The server holds months the phone never fetched; the phone holds
+        // meals not sent yet. Both, newest first, each meal once.
+        const found = (await remote.searchFood(term, 25)).map(toFood);
+        const seen = new Set(found.map((f) => f.id));
+        return [...found, ...local.filter((f) => !seen.has(f.id))]
+          .sort((a, b) => b.logDate.localeCompare(a.logDate) || b.createdAt.localeCompare(a.createdAt))
+          .slice(0, 25);
+      } catch {
+        return local;
+      }
+    },
+    [ready, status],
+  );
+
   const discardRefused = useCallback(async () => {
     if (!ready) return;
     await discardFailed(ready, new Date().toISOString());
@@ -347,6 +388,8 @@ export function LocalDataProvider({ children }: { children: ReactNode }) {
     askCoach,
     remove,
     discardRefused,
+    openMonth,
+    searchMeals,
   };
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
@@ -359,10 +402,14 @@ export function useLocalData(): LocalData {
 
 /**
  * Read something from the phone, and read it again whenever a sync brings new
- * rows. `undefined` means not read yet — which, from a local database, lasts
+ * rows, or `key` changes. `undefined` means not read yet — which, from a local database, lasts
  * about a frame.
  */
-export function useLocal<T>(read: (db: Db) => Promise<T>): {
+export function useLocal<T>(
+  read: (db: Db) => Promise<T>,
+  /** What the read depends on besides the data — a selected day, say. */
+  key = "",
+): {
   value: T | undefined;
   error: string | null;
 } {
@@ -391,7 +438,7 @@ export function useLocal<T>(read: (db: Db) => Promise<T>): {
     return () => {
       live = false;
     };
-  }, [db, revision]);
+  }, [db, revision, key]);
 
   return { value, error };
 }

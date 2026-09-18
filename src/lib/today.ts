@@ -63,17 +63,17 @@ export type TodayScreen = TodayModel & {
   frequent: FrequentFood[];
   /** The meals `frequent` points at, to copy from. */
   recent: Map<string, FoodEntry>;
-  coach: TodayCoach;
+  coach: DayCoach;
 };
 
 /**
- * The coach, as today stands. `note` is the one kept on the day's row, which
+ * The coach, as a day stands. `note` is the one kept on the day's row, which
  * may describe an earlier version of the day (`stale`); `context` and
  * `signature` are what a new one would be written from and filed under, and
  * `template` is the note the website writes without a model — shown when the
  * phone has no signal to ask for a better one.
  */
-export type TodayCoach =
+export type DayCoach =
   | { hasEntries: false }
   | {
       hasEntries: true;
@@ -170,39 +170,50 @@ export async function loadToday(db: Db, today: Iso): Promise<TodayScreen | null>
     outbox,
     frequent: rankFrequentFoods([...recentEntries].reverse(), 12),
     recent: new Map(recentEntries.map((e) => [e.id, e])),
-    coach: todayCoach({ profile, entries, days: allDays, weights, today, targets: targetsForDate(goals, profile, today) }),
+    coach: dayCoach({ date: today, profile, entries, days: allDays, weights, today, targets: targetsForDate(goals, profile, today) }),
   };
 }
 
 /**
- * Built from today's `daily_logs` row, which the phone keeps current as meals
- * are logged — or, for meals that arrived without one, from the meals, the
- * way the row would be rolled up.
+ * A day as its `daily_logs` row has it, which the phone keeps current as
+ * meals are logged — or, for meals that arrived without one, rolled up from
+ * the meals the way the row would be. Null for a day with nothing on it.
  */
-export function todayCoach(input: {
+export function dayFrom(input: {
+  date: Iso;
+  profile: Profile;
+  entries: FoodEntry[];
+  days: DailyLog[];
+  targets: Targets;
+}): DailyLog | null {
+  const row = input.days.find((d) => d.logDate === input.date);
+  if (row) return row;
+  if (!input.entries.length) return null;
+  return {
+    id: `local-${input.date}`,
+    userId: input.profile.id,
+    logDate: input.date,
+    targets: input.targets,
+    ...rollUp(input.entries, input.targets),
+    coach: null,
+    coachGeneratedAt: null,
+    coachSignature: null,
+  };
+}
+
+/** The coach for a day; `entries` are that day's meals. */
+export function dayCoach(input: {
+  date: Iso;
   profile: Profile;
   entries: FoodEntry[];
   days: DailyLog[];
   weights: WeightLog[];
   today: Iso;
   targets: Targets;
-}): TodayCoach {
-  const day: DailyLog | undefined =
-    input.days.find((d) => d.logDate === input.today) ??
-    (input.entries.length
-      ? {
-          id: "today",
-          userId: input.profile.id,
-          logDate: input.today,
-          targets: input.targets,
-          ...rollUp(input.entries, input.targets),
-          coach: null,
-          coachGeneratedAt: null,
-          coachSignature: null,
-        }
-      : undefined);
+}): DayCoach {
+  const day = dayFrom(input);
   if (!day || day.entryCount === 0) return { hasEntries: false };
-  const context = coachContext({ ...input, date: input.today, day });
+  const context = coachContext({ ...input, day });
   return {
     hasEntries: true,
     note: day.coach,

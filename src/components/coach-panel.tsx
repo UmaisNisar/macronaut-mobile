@@ -3,8 +3,9 @@ import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-nati
 
 import { Label, Sticker, verticalGradient } from "@/components/kit";
 import { Momo, type Mood } from "@/components/momo";
+import { mix } from "@/lib/color";
 import type { AiCoachNote, CoachTone } from "@/lib/schemas";
-import type { TodayCoach } from "@/lib/today";
+import type { DayCoach } from "@/lib/today";
 import { FONT, useTheme, type Tint } from "@/lib/theme";
 
 /**
@@ -27,11 +28,14 @@ const TONE: Record<CoachTone, { mood: Mood; tint: Tint }> = {
 export function CoachPanel({
   coach,
   offline,
+  auto = true,
   onAsk,
 }: {
-  coach: TodayCoach;
+  coach: DayCoach;
   offline: boolean;
-  onAsk: (context: Extract<TodayCoach, { hasEntries: true }>) => Promise<string | null>;
+  /** Past days do not spend a model call just because someone looked at them. */
+  auto?: boolean;
+  onAsk: (context: Extract<DayCoach, { hasEntries: true }>) => Promise<string | null>;
 }) {
   const p = useTheme();
   const [pending, setPending] = useState(false);
@@ -46,7 +50,7 @@ export function CoachPanel({
   };
 
   const signature = coach.hasEntries ? coach.signature : null;
-  const needs = coach.hasEntries && coach.stale;
+  const needs = auto && coach.hasEntries && coach.stale;
   useEffect(() => {
     if (!needs || offline || !signature || requested.current === signature) return;
     requested.current = signature;
@@ -67,7 +71,7 @@ export function CoachPanel({
 
   // The kept note, even an out-of-date one, while a fresh one is coming;
   // the template when there is no signal to ask for one.
-  const note: AiCoachNote | null = coach.stale && offline ? coach.template : coach.note;
+  const note: AiCoachNote | null = auto && coach.stale && offline ? coach.template : coach.note;
   const tone = TONE[note?.tone ?? "steady"];
   const loading = pending && !note;
 
@@ -98,8 +102,20 @@ export function CoachPanel({
           ) : null
         }
       >
-        {loading ? "Momo is thinking about your day…" : (note?.message ?? "No note yet — tap ↻ to ask Momo.")}
+        {loading
+          ? "Momo is thinking about your day…"
+          : (note?.message ?? (auto ? "No note yet — tap ↻ to ask Momo." : "Nothing was said about this day."))}
       </Says>
+      {!auto && !note && !pending ? (
+        <Pressable
+          onPress={() => void run()}
+          disabled={offline}
+          accessibilityRole="button"
+          style={[styles.ask, { borderColor: mix(p.violet, 35, p.inset), backgroundColor: p.inset, opacity: offline ? 0.5 : 1 }]}
+        >
+          <Text style={[styles.askText, { color: p.ink }]}>Ask Momo about this day</Text>
+        </Pressable>
+      ) : null}
       {problem ? <Text style={[styles.problem, { color: p.inkSoft }]}>{problem}</Text> : null}
     </Sticker>
   );
@@ -163,5 +179,7 @@ const styles = StyleSheet.create({
   message: { fontFamily: FONT.body, fontSize: 14, lineHeight: 21 },
   move: { borderRadius: 16, paddingHorizontal: 14, paddingVertical: 10 },
   moveText: { fontFamily: FONT.bodyBold, fontSize: 14, lineHeight: 20 },
+  ask: { alignSelf: "flex-start", marginTop: 12, borderWidth: 2, borderRadius: 999, paddingHorizontal: 14, paddingVertical: 8 },
+  askText: { fontFamily: FONT.bodyBold, fontSize: 13 },
   problem: { fontFamily: FONT.body, fontSize: 12, marginTop: 10 },
 });

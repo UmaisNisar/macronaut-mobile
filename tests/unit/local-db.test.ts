@@ -316,6 +316,7 @@ describe("pull", () => {
       upsertDay: unexpected,
       setCoach: unexpected,
       unlock: unexpected,
+      searchFood: unexpected,
       ...overrides,
     };
     return { remote, asked };

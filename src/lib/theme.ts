@@ -22,6 +22,11 @@ type Base = {
   card: string;
   violet: string;
   violetSoft: string;
+  /** Selected cells and the primary button: violet a step darker, on its own lip. */
+  violetSolid: string;
+  primaryLip: string;
+  /** Text on a candy-coloured pill, the same in both themes. */
+  onCandy: string;
   peach: string;
   peachSoft: string;
   mint: string;
@@ -66,6 +71,9 @@ const LIGHT: Base = {
   card: "#ffffff",
   violet: "#7b61ff",
   violetSoft: "#e9e4ff",
+  violetSolid: "#6a4ef0",
+  primaryLip: "#4f36c4",
+  onCandy: "#120c24",
   peach: "#ff9a5c",
   peachSoft: "#ffe6d6",
   mint: "#2fc79a",
@@ -110,6 +118,9 @@ const DARK: Base = {
   card: "#262042",
   violet: "#af9dff",
   violetSoft: "#3f3763",
+  violetSolid: "#7059e0",
+  primaryLip: "#4d3aa8",
+  onCandy: "#120c24",
   peach: "#ffaa70",
   peachSoft: "#4c3b4e",
   mint: "#3fe0ab",

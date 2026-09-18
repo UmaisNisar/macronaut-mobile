@@ -39,7 +39,10 @@ const EXAMPLES = [
 export function Composer({
   onLog,
   onPhoto,
+  title = "Tell me what you ate 🍜",
 }: {
+  /** The website says "Add something to this day 🍜" on a past day. */
+  title?: string;
   onLog: (text: string) => Promise<LogResult>;
   onPhoto: (imageBase64: string, note: string | undefined) => Promise<LogResult>;
 }) {
@@ -100,7 +103,7 @@ export function Composer({
         <View style={styles.row}>
           <Momo mood={busy ? "thinking" : text ? "curious" : "idle"} size={56} bare />
           <View style={{ flex: 1, minWidth: 0 }}>
-            <Text style={[styles.title, { color: p.ink }]}>Tell me what you ate 🍜</Text>
+            <Text style={[styles.title, { color: p.ink }]}>{title}</Text>
             <View style={[styles.field, { backgroundColor: p.inset, boxShadow: `inset 0px 2px 6px ${alpha(p.violet, 0.1)}` }]}>
               <TextInput
                 value={text}
