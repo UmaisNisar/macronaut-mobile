@@ -26,6 +26,16 @@ export type Remote = {
   daily(start: Iso, end: Iso): Promise<Row[]>;
 };
 
+/**
+ * How long to wait before trying again after the `attempt`-th failure in a
+ * row: 5s, 15s, 45s, then every two minutes. A dropped request on a train
+ * should not leave the phone saying "offline" until the app is reopened, and
+ * a phone with no signal at all should not spend its battery asking.
+ */
+export function retryDelayMs(attempt: number): number {
+  return Math.min(120_000, 5_000 * 3 ** Math.max(0, attempt - 1));
+}
+
 export function syncWindow(today: Iso): Window {
   return { start: addDays(today, -(SYNC_DAYS - 1)), end: today };
 }

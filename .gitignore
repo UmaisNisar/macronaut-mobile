@@ -44,3 +44,6 @@ example
 
 # local
 .env*.local
+
+# CanvasKit for the web build, copied from node_modules on install
+/public/canvaskit.wasm

@@ -1,45 +1,42 @@
 import { useState } from "react";
 import { Redirect } from "expo-router";
-import {
-  ActivityIndicator,
-  Pressable,
-  RefreshControl,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native";
+import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
+import { EnergyJar } from "@/components/energy-jar";
+import { horizontalGradient, Label, Pill, StatusBadge, Squiggle, Sticker, StickerHeading } from "@/components/kit";
+import { MacroMeters } from "@/components/macro-meters";
+import { MealTimeline } from "@/components/meal-timeline";
+import { Momo } from "@/components/momo";
+import { ScoreDial } from "@/components/score-dial";
+import { WeekBudgetCard } from "@/components/week-budget";
 import { useAuth } from "@/lib/auth";
 import { useLocal, useLocalData } from "@/lib/data/local-data";
-import { theme } from "@/lib/theme";
 import { longDayLabel, todayIso } from "@/lib/date";
-import { round, STATUS_META } from "@/lib/nutrition";
-import { loadToday } from "@/lib/today";
+import { formatWeight } from "@/lib/nutrition";
+import { FONT, useTheme } from "@/lib/theme";
+import { loadToday, type TodayModel } from "@/lib/today";
 
 /**
- * Today, from the phone's own copy of the account.
+ * Today — the website's Today page, drawn natively, from the phone's copy.
  *
- * Nothing here waits on the network. The numbers come out of the local
+ * Nothing here waits on the network: the numbers come out of the local
  * database the moment the screen mounts, and a sync running behind it swaps
- * in newer ones when they arrive. With no signal the screen still shows the
- * day as the phone last knew it, and says so.
+ * in newer ones when they arrive. The layout is the website's at phone width:
+ * greeting, the jar, the plate, the week.
+ *
+ * Logging, the coach and the weigh-in bar come with the logging work; this
+ * pass is about the page looking and feeling like Macronaut.
  */
 
 export default function Today() {
+  const p = useTheme();
   const { session, loading: authLoading, signOut } = useAuth();
   const { status, syncedAt, sync } = useLocalData();
   const { value: data, error } = useLocal((db) => loadToday(db, todayIso()));
   const [refreshing, setRefreshing] = useState(false);
 
-  if (authLoading) {
-    return (
-      <SafeAreaView style={[styles.screen, styles.center]}>
-        <ActivityIndicator color={theme.violet} />
-      </SafeAreaView>
-    );
-  }
+  if (authLoading) return <SafeAreaView style={styles.screen} />;
   if (!session) return <Redirect href="/sign-in" />;
 
   const onRefresh = async () => {
@@ -61,105 +58,133 @@ export default function Today() {
         ? "No profile yet — finish onboarding on the web app first."
         : null);
 
-  const eaten = data ? Math.round(data.totals.calories) : 0;
-  const target = data?.targets.calories ?? 0;
-  const left = Math.max(0, target - eaten);
+  const firstName = data?.profile.displayName?.split(" ")[0];
 
   return (
-    <SafeAreaView style={styles.screen}>
+    <SafeAreaView style={styles.screen} edges={["top", "left", "right"]}>
       <ScrollView
         contentContainerStyle={styles.content}
-        refreshControl={
-          <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={theme.violet} />
-        }
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={p.violet} />}
       >
         <View style={styles.header}>
-          <View style={{ flex: 1 }}>
-            <Text style={styles.kicker}>{longDayLabel(todayIso())}</Text>
-            <Text style={styles.title}>
-              {data?.profile.displayName
-                ? `Hey ${data.profile.displayName.split(" ")[0]}`
-                : "Today"}
+          <Momo mood={data?.mood ?? "idle"} size={62} />
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <Label>{longDayLabel(todayIso())}</Label>
+            <Text style={[styles.h1, { color: p.ink }]}>
+              Hey{firstName ? ` ${firstName}` : ""}! Let&rsquo;s see how today&rsquo;s going 👀
             </Text>
           </View>
-          <Pressable onPress={signOut} accessibilityRole="button" hitSlop={8}>
-            <Text style={styles.link}>Sign out</Text>
-          </Pressable>
         </View>
 
         {status === "offline" && data ? (
-          <Text style={styles.offline}>
-            Offline · showing this phone’s copy
-            {syncedAt ? ` from ${stamp(syncedAt)}` : ""}
+          <Text style={[styles.offline, { color: p.inkSoft }]}>
+            Offline · showing this phone&rsquo;s copy{syncedAt ? ` from ${stamp(syncedAt)}` : ""}
           </Text>
         ) : null}
 
         {notice ? (
-          <View style={styles.card}>
-            <Text style={styles.cardTitle}>Nothing to show yet</Text>
-            <Text style={styles.body}>{notice}</Text>
-          </View>
+          <Sticker>
+            <StickerHeading emoji="📡" title="Nothing to show yet" hint={notice} />
+          </Sticker>
         ) : null}
 
-        {waiting && !notice ? (
-          <View style={[styles.card, styles.center, { height: 180 }]}>
-            <ActivityIndicator color={theme.violet} />
-          </View>
-        ) : null}
+        {waiting && !notice ? <Placeholder /> : null}
 
-        {data ? (
-          <>
-            <View style={styles.card}>
-              <Text style={styles.kickerSoft}>Still got</Text>
-              <Text style={styles.big}>{left.toLocaleString()}</Text>
-              <Text style={styles.body}>
-                kcal left · {eaten.toLocaleString()} of {target.toLocaleString()}
-              </Text>
-              <Text style={styles.status}>
-                {STATUS_META[data.status].emoji} {STATUS_META[data.status].label} · score{" "}
-                {data.score}
-              </Text>
-            </View>
+        {data ? <Day data={data} /> : null}
 
-            <View style={styles.card}>
-              <Text style={styles.cardTitle}>Macros</Text>
-              <Row label="Protein" value={`${round(data.totals.protein)} / ${data.targets.protein} g`} />
-              <Row label="Carbs" value={`${round(data.totals.carbs)} / ${data.targets.carbs} g`} />
-              <Row label="Fat" value={`${round(data.totals.fat)} / ${data.targets.fat} g`} />
-              <Row label="Fiber" value={`${round(data.totals.fiber)} / ${data.targets.fiber} g`} />
-            </View>
-
-            <View style={styles.card}>
-              <Text style={styles.cardTitle}>
-                Today&rsquo;s plate · {data.entries.length}{" "}
-                {data.entries.length === 1 ? "item" : "items"}
-              </Text>
-              {data.entries.length === 0 ? (
-                <Text style={styles.body}>Nothing logged yet.</Text>
-              ) : (
-                data.entries.map((e) => (
-                  <Row
-                    key={e.id}
-                    label={`${e.emoji} ${e.name}`}
-                    value={`${Math.round(e.calories)} kcal`}
-                  />
-                ))
-              )}
-            </View>
-
-            <View style={styles.card}>
-              <Text style={styles.cardTitle}>This week</Text>
-              <Row label="Eaten" value={`${data.week.eaten.toLocaleString()} kcal`} />
-              <Row label="Left" value={`${data.week.remaining.toLocaleString()} kcal`} />
-              <Row
-                label={`A day for the next ${data.week.daysLeft}`}
-                value={`${data.week.perDayLeft.toLocaleString()} kcal`}
-              />
-            </View>
-          </>
-        ) : null}
+        {/* Here until there is a Profile screen to hold it. */}
+        <Pressable onPress={signOut} accessibilityRole="button" hitSlop={10} style={styles.signOutWrap}>
+          <Text style={[styles.signOut, { color: p.inkSoft }]}>Sign out</Text>
+        </Pressable>
       </ScrollView>
     </SafeAreaView>
+  );
+}
+
+function Day({ data }: { data: TodayModel }) {
+  const p = useTheme();
+  const { totals, targets, entries, journey } = data;
+  const count = entries.length;
+  const delta = data.deltaVsYesterday;
+
+  return (
+    <>
+      <Sticker tint="violet" style={{ overflow: "hidden" }}>
+        <EnergyJar calories={totals.calories} target={targets.calories} />
+        <View style={{ marginTop: 12 }}>
+          <StatusBadge status={data.status} />
+        </View>
+
+        <View style={styles.scoreRow}>
+          <ScoreDial score={data.score} status={data.status} size={92} />
+          <Text style={[styles.scoreNote, { color: p.inkSoft }]}>
+            {count === 0
+              ? "The jar fills up as you log. Nothing in it yet!"
+              : delta === null
+                ? `${count} thing${count > 1 ? "s" : ""} logged so far today.`
+                : delta === 0
+                  ? "Exactly level with yesterday. Spooky."
+                  : `${Math.abs(delta).toLocaleString()} kcal ${delta < 0 ? "under" : "over"} where you were yesterday.`}
+          </Text>
+        </View>
+
+        <MacroMeters
+          rows={[
+            { kind: "protein", value: totals.protein, target: targets.protein },
+            { kind: "carbs", value: totals.carbs, target: targets.carbs },
+            { kind: "fat", value: totals.fat, target: targets.fat },
+            { kind: "fiber", value: totals.fiber, target: targets.fiber },
+            { kind: "sugar", value: totals.sugar, target: targets.sugar },
+          ]}
+        />
+      </Sticker>
+
+      <Sticker>
+        <StickerHeading
+          emoji="🍱"
+          title={count === 0 ? "Today’s plate" : `${count} thing${count > 1 ? "s" : ""} today`}
+          action={
+            <Pill color={p.peach} soft={p.peachSoft}>
+              {Math.round(totals.calories).toLocaleString()} kcal
+            </Pill>
+          }
+        />
+        <MealTimeline entries={entries} />
+      </Sticker>
+
+      <Sticker tint="berry">
+        <WeekBudgetCard week={data.week} />
+        <Squiggle />
+        <Label>Journey</Label>
+        <Text style={[styles.journey, { color: p.inkSoft }]}>
+          <Text style={[styles.journeyPct, { color: p.mint }]}>{Math.round(journey.percent * 100)}%</Text> there ·{" "}
+          {formatWeight(journey.remainingKg, data.profile.units)} to go
+        </Text>
+        <View style={[styles.journeyBar, { backgroundColor: p.inset }]}>
+          <View
+            style={[
+              { height: "100%", borderRadius: 999, width: `${Math.max(4, journey.percent * 100)}%` },
+              horizontalGradient(p.sky, p.mint),
+            ]}
+          />
+        </View>
+      </Sticker>
+    </>
+  );
+}
+
+/**
+ * The page's shape before the first sync lands: the cards, empty and still.
+ * Only ever seen once per install — after that the phone has a copy.
+ */
+function Placeholder() {
+  return (
+    <>
+      <Sticker tint="violet" style={{ height: 720 }}>
+        {null}
+      </Sticker>
+      <Sticker style={{ height: 240 }}>{null}</Sticker>
+    </>
   );
 }
 
@@ -171,46 +196,17 @@ function stamp(iso: string): string {
   return sameDay ? time : `${d.toLocaleDateString([], { weekday: "short" })} ${time}`;
 }
 
-function Row({ label, value }: { label: string; value: string }) {
-  return (
-    <View style={styles.row}>
-      <Text style={styles.rowLabel} numberOfLines={1}>
-        {label}
-      </Text>
-      <Text style={styles.rowValue}>{value}</Text>
-    </View>
-  );
-}
-
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: theme.background },
-  center: { alignItems: "center", justifyContent: "center" },
-  content: { padding: 20, gap: 14 },
+  screen: { flex: 1, backgroundColor: "transparent" },
+  content: { padding: 16, paddingBottom: 40, gap: 16 },
   header: { flexDirection: "row", alignItems: "center", gap: 12 },
-  kicker: {
-    fontSize: 11,
-    fontWeight: "700",
-    letterSpacing: 1.2,
-    textTransform: "uppercase",
-    color: theme.inkSoft,
-  },
-  kickerSoft: {
-    fontSize: 11,
-    fontWeight: "700",
-    letterSpacing: 1.2,
-    textTransform: "uppercase",
-    color: theme.inkSoft,
-    textAlign: "center",
-  },
-  title: { fontSize: 26, fontWeight: "800", color: theme.ink },
-  link: { color: theme.violet, fontWeight: "700", fontSize: 14 },
-  offline: { fontSize: 12, color: theme.inkSoft, textAlign: "center" },
-  card: { backgroundColor: theme.card, borderRadius: 24, padding: 18, gap: 8 },
-  cardTitle: { fontSize: 15, fontWeight: "700", color: theme.ink, marginBottom: 2 },
-  big: { fontSize: 48, fontWeight: "800", color: theme.ink, textAlign: "center" },
-  body: { fontSize: 13, color: theme.inkSoft, textAlign: "center" },
-  status: { fontSize: 13, fontWeight: "700", color: theme.violet, textAlign: "center" },
-  row: { flexDirection: "row", justifyContent: "space-between", gap: 12 },
-  rowLabel: { fontSize: 14, color: theme.inkSoft, flexShrink: 1 },
-  rowValue: { fontSize: 14, fontWeight: "700", color: theme.ink },
+  h1: { fontFamily: FONT.display, fontSize: 24, lineHeight: 29, letterSpacing: -0.36, marginTop: 2 },
+  signOutWrap: { alignSelf: "center", marginTop: 8 },
+  signOut: { fontFamily: FONT.bodyBold, fontSize: 13 },
+  offline: { fontFamily: FONT.body, fontSize: 12, textAlign: "center" },
+  scoreRow: { flexDirection: "row", alignItems: "center", gap: 12, marginTop: 20, marginBottom: 16 },
+  scoreNote: { flex: 1, fontFamily: FONT.body, fontSize: 14, lineHeight: 22 },
+  journey: { fontFamily: FONT.bodySemi, fontSize: 14, marginTop: 2 },
+  journeyPct: { fontFamily: FONT.display },
+  journeyBar: { height: 10, borderRadius: 999, overflow: "hidden", marginTop: 8 },
 });

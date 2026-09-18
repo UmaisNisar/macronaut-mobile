@@ -12,7 +12,7 @@ import { AppState } from "react-native";
 
 import { useAuth } from "@/lib/auth";
 import { remote } from "@/lib/data/api";
-import { pull } from "@/lib/data/sync";
+import { pull, retryDelayMs } from "@/lib/data/sync";
 import type { Db } from "@/lib/db/driver";
 import { claim, forget, syncedAt as readSyncedAt } from "@/lib/db/local";
 import { openLocalDb } from "@/lib/db/open";
@@ -59,6 +59,8 @@ export function LocalDataProvider({ children }: { children: ReactNode }) {
   const [status, setStatus] = useState<SyncStatus>("idle");
   const [syncedAt, setSyncedAt] = useState<string | null>(null);
   const inflight = useRef<{ user: string; run: Promise<void> } | null>(null);
+  const failures = useRef(0);
+  const retry = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     let live = true;
@@ -99,9 +101,16 @@ export function LocalDataProvider({ children }: { children: ReactNode }) {
           setSyncedAt(await readSyncedAt(opened));
           setRevision((r) => r + 1);
         }
+        failures.current = 0;
         setStatus("idle");
       } catch {
         setStatus("offline");
+        failures.current += 1;
+        if (retry.current) clearTimeout(retry.current);
+        retry.current = setTimeout(() => {
+          retry.current = null;
+          void syncRef.current();
+        }, retryDelayMs(failures.current));
       } finally {
         if (inflight.current === entry) inflight.current = null;
       }
@@ -109,6 +118,18 @@ export function LocalDataProvider({ children }: { children: ReactNode }) {
     inflight.current = entry;
     return entry.run;
   }, [opened, userId]);
+  // The retry timer calls whichever `sync` is current when it fires, so a
+  // sign-out or a new account in the meantime is respected.
+  const syncRef = useRef(sync);
+  useEffect(() => {
+    syncRef.current = sync;
+  }, [sync]);
+  useEffect(
+    () => () => {
+      if (retry.current) clearTimeout(retry.current);
+    },
+    [],
+  );
 
   // Someone signs in, or the app opens with a saved session: make the
   // database theirs, show what is already on the phone, then fetch.

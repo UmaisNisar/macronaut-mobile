@@ -14,7 +14,7 @@ import {
   type Pull,
 } from "@/lib/db/local";
 import { migrate, SCHEMA_VERSION } from "@/lib/db/schema";
-import { pull, syncWindow, SYNC_DAYS, type Remote } from "@/lib/data/sync";
+import { pull, retryDelayMs, syncWindow, SYNC_DAYS, type Remote } from "@/lib/data/sync";
 import type { Row } from "@/lib/data/rows";
 import { loadToday } from "@/lib/today";
 
@@ -319,6 +319,10 @@ describe("pull", () => {
     expect(await readFood(db, TODAY, TODAY)).toHaveLength(2);
   });
 
+  it("backs off after failures, and settles at two minutes", () => {
+    expect([1, 2, 3, 4, 5, 9].map(retryDelayMs)).toEqual([5_000, 15_000, 45_000, 120_000, 120_000, 120_000]);
+  });
+
   it("changes nothing when the network fails", async () => {
     const { db } = await mine();
     await pull(db, fakeRemote().remote, ME, TODAY, AT);
@@ -348,6 +352,30 @@ describe("Today from the phone", () => {
     expect(today!.entries).toHaveLength(2);
     // Mon 14th to today, Thu 17th: 1990 + 2080 logged before, 954 today.
     expect(today!.week.eaten).toBe(1990 + 2080 + 954);
+  });
+
+  it("compares with yesterday, places the journey, and picks Momo's mood", async () => {
+    const { db } = await mine();
+    await applyPull(db, snapshot(), ME, AT);
+    const today = (await loadToday(db, TODAY))!;
+
+    // 954 today against 1,990 logged yesterday.
+    expect(today.deltaVsYesterday).toBe(954 - 1990);
+    // 98.4 kg start, 82 target, and the latest weigh-in (96.1) wins over the
+    // profile's 95.4: 2.3 of 16.4 kg.
+    expect(today.journey.percent).toBeCloseTo(2.3 / 16.4, 5);
+    expect(today.journey.remainingKg).toBeCloseTo(14.1, 5);
+    // A light day, logged: proud, as the website's greeting decides.
+    expect(today.status).toBe("under");
+    expect(today.mood).toBe("proud");
+  });
+
+  it("has no comparison and a curious Momo on an empty day", async () => {
+    const { db } = await mine();
+    await applyPull(db, snapshot({ food: [] }), ME, AT);
+    const today = (await loadToday(db, TODAY))!;
+    expect(today.deltaVsYesterday).toBeNull();
+    expect(today.mood).toBe("curious");
   });
 
   it("is null until a profile has arrived", async () => {

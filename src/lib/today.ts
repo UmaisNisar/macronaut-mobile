@@ -1,8 +1,15 @@
 import type { Db } from "@/lib/db/driver";
-import { readDaily, readFood, readGoals, readProfile } from "@/lib/db/local";
+import { readDaily, readFood, readGoals, readProfile, readWeights } from "@/lib/db/local";
 import { addDays, type Iso } from "@/lib/date";
-import { computeTargets, scoreDay, type STATUS_META } from "@/lib/nutrition";
-import { weekBudget } from "@/lib/insights";
+import {
+  achievableWeeklyLoss,
+  computeJourney,
+  computeTargets,
+  scoreDay,
+  type Journey,
+  type STATUS_META,
+} from "@/lib/nutrition";
+import { weekBudget, weightStats } from "@/lib/insights";
 import type {
   DailyLog,
   FoodEntry,
@@ -10,6 +17,7 @@ import type {
   Macros,
   Profile,
   Targets,
+  WeightLog,
 } from "@/lib/schemas";
 
 /**
@@ -29,6 +37,11 @@ export type TodayModel = {
   score: number;
   status: keyof typeof STATUS_META;
   week: ReturnType<typeof weekBudget>;
+  /** Today minus yesterday, when both days have something logged. */
+  deltaVsYesterday: number | null;
+  journey: Journey;
+  /** How Momo greets you: the website's rule, by how the day is going. */
+  mood: "curious" | "celebrating" | "caring" | "proud";
 };
 
 const EMPTY: Macros = { calories: 0, protein: 0, carbs: 0, fat: 0, fiber: 0, sugar: 0 };
@@ -72,9 +85,10 @@ export function buildToday(input: {
   goals: GoalSnapshot[];
   entries: FoodEntry[];
   days: DailyLog[];
+  weights: WeightLog[];
   today: Iso;
 }): TodayModel {
-  const { profile, goals, entries, days, today } = input;
+  const { profile, goals, entries, days, weights, today } = input;
   const targets = targetsFor(goals, profile, today);
   const totals = sumMacros(entries);
   const { score, status } = scoreDay({ totals, targets, entryCount: entries.length });
@@ -98,6 +112,21 @@ export function buildToday(input: {
     },
   ].sort((a, b) => a.logDate.localeCompare(b.logDate));
 
+  const yesterday = days.find((d) => d.logDate === addDays(today, -1));
+  const deltaVsYesterday =
+    yesterday && yesterday.entryCount > 0 && entries.length > 0
+      ? Math.round(totals.calories - yesterday.totals.calories)
+      : null;
+
+  const currentKg = weightStats(weights, today).latest?.weightKg ?? profile.currentWeightKg;
+  const journey = computeJourney({
+    startKg: profile.startingWeightKg,
+    currentKg,
+    targetKg: profile.targetWeightKg,
+    weeklyLossKg: achievableWeeklyLoss(targets) || profile.weeklyLossKg,
+    fromIsoDate: today,
+  });
+
   return {
     profile,
     targets,
@@ -106,17 +135,28 @@ export function buildToday(input: {
     score,
     status,
     week: weekBudget(withToday, today, targets.calories),
+    deltaVsYesterday,
+    journey,
+    mood:
+      entries.length === 0
+        ? "curious"
+        : status === "great"
+          ? "celebrating"
+          : status === "over"
+            ? "caring"
+            : "proud",
   };
 }
 
 /** Today from the phone's copy; null when there is no profile on it yet. */
 export async function loadToday(db: Db, today: Iso): Promise<TodayModel | null> {
-  const [profile, goals, entries, days] = await Promise.all([
+  const [profile, goals, entries, days, weights] = await Promise.all([
     readProfile(db),
     readGoals(db),
     readFood(db, today, today),
     readDaily(db, addDays(today, -13), today),
+    readWeights(db),
   ]);
   if (!profile) return null;
-  return buildToday({ profile, goals, entries, days, today });
+  return buildToday({ profile, goals, entries, days, weights, today });
 }
