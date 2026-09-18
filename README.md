@@ -60,13 +60,39 @@ today.ts, screens      read the phone, never the network
 
 History older than six weeks stays on the phone once seen but is not
 refreshed; the History screen will pull older months on demand when it exists.
-Writes (logging a meal) come with the logging screen, through the same layer.
+
+## Logging
+
+Every write lands on the phone first and shows at once, then waits in an
+`outbox` table until the server has it:
+
+- **Order is kept.** Writes go up oldest first, each taken off the queue only
+  once the server confirms it, so a dropped connection resumes where it
+  stopped. Meals carry ids made on the phone, so sending one twice is harmless.
+- **The day's row is rebuilt the website's way.** After meals land, the
+  `daily_logs` row for that date is recomputed from every meal the server
+  holds, with `lib/rollup.ts` (a copy of the website's `recomputeDay`), and
+  written without touching its coach note. The website reads that row, so
+  both apps show the same number.
+- **Pulls cannot undo writes.** A pull replaces the window, then re-applies
+  whatever is still queued, so a meal logged mid-sync is never lost.
+- **Refusals do not block.** A write the server rejects outright is marked and
+  skipped; the screen says why and offers to remove it. Network trouble just
+  waits and retries.
+- **Signing out asks first** when anything is still waiting, since signing out
+  empties the phone.
+
+Meals typed in are read by the offline food table the website falls back on
+without AI, and marked GUESS, as there. AI readings, photos, barcodes, the
+website's learned corrections and achievements need the server side, which
+is next.
 
 ## Running it
 
 ```bash
-npm test           # 146 tests: the website's rules, the local database
-                   # against real SQLite (node:sqlite), and the colour maths
+npm test           # 163 tests: the website's rules, the local database and
+                   # its queue against real SQLite (node:sqlite) and a fake
+                   # server, and the colour maths
 npm run typecheck  # app, then tests (which alone get Node's types)
 npm start          # Expo dev server; press a for Android
 npm run web        # the same app in a browser, used for headless checks
@@ -104,8 +130,8 @@ The website's design, redrawn natively rather than approximated:
 
 ## What comes next
 
-1. **Logging**: meals written to the phone first and pushed when there is a
-   connection, with the composer, repeats, editing and the weigh-in bar.
+1. **AI on the server**: meal readings, photos and the coach through a
+   Supabase Edge Function, so the Gemini key never reaches a phone.
 2. **The other tabs**: History, Progress, Insights and Profile, on the same
    local database.
 3. **Native where the web struggled**: ML Kit for barcodes, push through FCM

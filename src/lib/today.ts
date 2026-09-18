@@ -1,10 +1,19 @@
 import type { Db } from "@/lib/db/driver";
-import { readDaily, readFood, readGoals, readProfile, readWeights } from "@/lib/db/local";
+import {
+  outboxState,
+  readDaily,
+  readFood,
+  readGoals,
+  readProfile,
+  readWeights,
+  type OutboxState,
+} from "@/lib/db/local";
+import { rankFrequentFoods, type FrequentFood } from "@/lib/db/store";
 import { addDays, type Iso } from "@/lib/date";
+import { sumMacros, targetsForDate } from "@/lib/rollup";
 import {
   achievableWeeklyLoss,
   computeJourney,
-  computeTargets,
   scoreDay,
   type Journey,
   type STATUS_META,
@@ -44,41 +53,14 @@ export type TodayModel = {
   mood: "curious" | "celebrating" | "caring" | "proud";
 };
 
-const EMPTY: Macros = { calories: 0, protein: 0, carbs: 0, fat: 0, fiber: 0, sugar: 0 };
-
-export function sumMacros(entries: FoodEntry[]): Macros {
-  return entries.reduce<Macros>(
-    (a, e) => ({
-      calories: a.calories + e.calories,
-      protein: a.protein + e.protein,
-      carbs: a.carbs + e.carbs,
-      fat: a.fat + e.fat,
-      fiber: a.fiber + e.fiber,
-      sugar: a.sugar + e.sugar,
-    }),
-    EMPTY,
-  );
-}
-
-/** The plan in force on a date — history keeps the targets it was judged by. */
-export function targetsFor(
-  goals: Pick<GoalSnapshot, "effectiveFrom" | "targets">[],
-  profile: Profile,
-  dateIso: Iso,
-): Targets {
-  let chosen: Targets | null = null;
-  for (const g of goals) if (g.effectiveFrom <= dateIso) chosen = g.targets;
-  if (chosen) return chosen;
-  return computeTargets({
-    age: profile.age,
-    gender: profile.gender,
-    heightCm: profile.heightCm,
-    weightKg: profile.currentWeightKg,
-    targetWeightKg: profile.targetWeightKg,
-    weeklyLossKg: profile.weeklyLossKg,
-    activityLevel: profile.activityLevel,
-  });
-}
+/** Today, plus what only the phone knows: its queue, and what to repeat. */
+export type TodayScreen = TodayModel & {
+  outbox: OutboxState;
+  /** One-tap repeats, most eaten first — twelve, as on the website. */
+  frequent: FrequentFood[];
+  /** The meals `frequent` points at, to copy from. */
+  recent: Map<string, FoodEntry>;
+};
 
 export function buildToday(input: {
   profile: Profile;
@@ -89,7 +71,7 @@ export function buildToday(input: {
   today: Iso;
 }): TodayModel {
   const { profile, goals, entries, days, weights, today } = input;
-  const targets = targetsFor(goals, profile, today);
+  const targets = targetsForDate(goals, profile, today);
   const totals = sumMacros(entries);
   const { score, status } = scoreDay({ totals, targets, entryCount: entries.length });
 
@@ -149,14 +131,21 @@ export function buildToday(input: {
 }
 
 /** Today from the phone's copy; null when there is no profile on it yet. */
-export async function loadToday(db: Db, today: Iso): Promise<TodayModel | null> {
-  const [profile, goals, entries, days, weights] = await Promise.all([
+export async function loadToday(db: Db, today: Iso): Promise<TodayScreen | null> {
+  const [profile, goals, recentEntries, days, weights, outbox] = await Promise.all([
     readProfile(db),
     readGoals(db),
-    readFood(db, today, today),
+    readFood(db, addDays(today, -41), today),
     readDaily(db, addDays(today, -13), today),
     readWeights(db),
+    outboxState(db),
   ]);
   if (!profile) return null;
-  return buildToday({ profile, goals, entries, days, weights, today });
+  const entries = recentEntries.filter((e) => e.logDate === today);
+  return {
+    ...buildToday({ profile, goals, entries, days, weights, today }),
+    outbox,
+    frequent: rankFrequentFoods([...recentEntries].reverse(), 12),
+    recent: new Map(recentEntries.map((e) => [e.id, e])),
+  };
 }

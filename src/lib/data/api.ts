@@ -1,5 +1,5 @@
 import { supabase } from "@/lib/supabase/client";
-import type { Remote } from "@/lib/data/sync";
+import { isPermanent, RemoteError, type Remote } from "@/lib/data/sync";
 import type { Row } from "@/lib/data/rows";
 
 /**
@@ -15,8 +15,8 @@ import type { Row } from "@/lib/data/rows";
  * filter the client could forget — the same guarantee the website relies on.
  */
 
-function fail(what: string, error: { message: string }): never {
-  throw new Error(`Could not ${what}: ${error.message}`);
+function fail(what: string, error: { message: string }, status = 0): never {
+  throw new RemoteError(`Could not ${what}: ${error.message}`, isPermanent(status));
 }
 
 export const remote: Remote = {
@@ -64,5 +64,26 @@ export const remote: Remote = {
       .order("log_date", { ascending: true });
     if (error) fail("load your days", error);
     return (data ?? []) as Row[];
+  },
+
+  async insertFood(row) {
+    // Ignore-duplicates: a meal sent again after a dropped connection is
+    // already there, and that is success, not a conflict.
+    const { error, status } = await supabase
+      .from("food_entries")
+      .upsert(row, { onConflict: "id", ignoreDuplicates: true });
+    if (error) fail("save a meal", error, status);
+  },
+
+  async deleteFood(id) {
+    const { error, status } = await supabase.from("food_entries").delete().eq("id", id);
+    if (error) fail("remove a meal", error, status);
+  },
+
+  async upsertDay(row) {
+    const { error, status } = await supabase
+      .from("daily_logs")
+      .upsert(row, { onConflict: "user_id,log_date" });
+    if (error) fail("save the day", error, status);
   },
 };

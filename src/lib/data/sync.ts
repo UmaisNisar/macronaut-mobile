@@ -1,7 +1,8 @@
 import type { Db } from "@/lib/db/driver";
-import { applyPull, type Window } from "@/lib/db/local";
-import type { Row } from "@/lib/data/rows";
+import { ack, applyPull, markFailed, pendingOps, readGoals, readProfile, type Window } from "@/lib/db/local";
+import { toFood, type Row } from "@/lib/data/rows";
 import { addDays, type Iso } from "@/lib/date";
+import { dailyColumns, rollUp, targetsForDate } from "@/lib/rollup";
 
 /**
  * Bringing the server's rows down to the phone.
@@ -24,7 +25,32 @@ export type Remote = {
   weights(): Promise<Row[]>;
   food(start: Iso, end: Iso): Promise<Row[]>;
   daily(start: Iso, end: Iso): Promise<Row[]>;
+  /** Insert a meal; one that is already there is left as it is. */
+  insertFood(row: Row): Promise<void>;
+  deleteFood(id: string): Promise<void>;
+  /** Write a day's rollup, keeping any coach note already on it. */
+  upsertDay(row: Row): Promise<void>;
 };
+
+/**
+ * A failed request, and whether trying again could ever help. The network
+ * dropping, a token needing a refresh, the server being busy: try again. The
+ * server rejecting the data itself: it will reject it again, forever, and
+ * must not hold up everything queued behind it.
+ */
+export class RemoteError extends Error {
+  constructor(
+    message: string,
+    readonly permanent: boolean,
+  ) {
+    super(message);
+  }
+}
+
+/** Which HTTP failures are the data's fault rather than the moment's. */
+export function isPermanent(status: number): boolean {
+  return status >= 400 && status < 500 && ![401, 408, 425, 429].includes(status);
+}
 
 /**
  * How long to wait before trying again after the `attempt`-th failure in a
@@ -61,4 +87,51 @@ export async function pull(
     remote.daily(window.start, window.end),
   ]);
   return applyPull(db, { profile, goals, weights, window, food, daily }, owner, now);
+}
+
+/**
+ * Send what the phone has written, oldest first. Each write is taken off the
+ * queue only once the server has it, so a connection lost halfway resumes
+ * where it stopped. Sending one twice is harmless: meals carry their own ids
+ * and a delete of something already gone does nothing.
+ *
+ * A `recompute_day` rebuilds that date's `daily_logs` row from the meals the
+ * server now holds — not the phone's — because the website may have added
+ * one the phone has not pulled yet, and the row has to describe them all.
+ */
+export async function push(
+  db: Db,
+  remote: Remote,
+  owner: string,
+  now: string = new Date().toISOString(),
+): Promise<number> {
+  let sent = 0;
+  for (const op of await pendingOps(db)) {
+    try {
+      if (op.op === "add_food" && op.payload) {
+        await remote.insertFood(op.payload);
+      } else if (op.op === "delete_food") {
+        await remote.deleteFood(op.ref);
+      } else if (op.op === "recompute_day") {
+        const [profile, goals, rows] = await Promise.all([
+          readProfile(db),
+          readGoals(db),
+          remote.food(op.ref, op.ref),
+        ]);
+        if (!profile) throw new RemoteError("No profile on this phone to work the day out from.", false);
+        const targets = targetsForDate(goals, profile, op.ref);
+        const rollup = rollUp(rows.map(toFood), targets);
+        await remote.upsertDay(dailyColumns(owner, op.ref, targets, rollup, now));
+      }
+      await ack(db, op.seq);
+      sent += 1;
+    } catch (e) {
+      if (e instanceof RemoteError && e.permanent) {
+        await markFailed(db, op.seq, e.message);
+        continue;
+      }
+      throw e;
+    }
+  }
+  return sent;
 }

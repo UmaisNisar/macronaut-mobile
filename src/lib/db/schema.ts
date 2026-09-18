@@ -50,6 +50,19 @@ const MIGRATIONS: string[] = [
     value  TEXT NOT NULL
   );
   `,
+  // 2: writes waiting for the server. Each is applied to the tables above the
+  // moment it is made, and kept here, in order, until the server has it.
+  `
+  CREATE TABLE outbox (
+    seq         INTEGER PRIMARY KEY AUTOINCREMENT,
+    op          TEXT NOT NULL,
+    ref         TEXT NOT NULL,
+    payload     TEXT,
+    created_at  TEXT NOT NULL,
+    error       TEXT
+  );
+  CREATE INDEX outbox_by_ref ON outbox (ref);
+  `,
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS.length;
@@ -62,6 +75,7 @@ export const DATA_TABLES = [
   "daily_logs",
   "weight_logs",
   "meta",
+  "outbox",
 ] as const;
 
 export async function migrate(db: Db): Promise<void> {

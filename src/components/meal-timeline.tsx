@@ -1,4 +1,4 @@
-import { StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { EmptyNest } from "@/components/kit";
 import { mix } from "@/lib/color";
@@ -6,9 +6,21 @@ import { MEAL_SLOTS, type FoodEntry, type MealSlot } from "@/lib/schemas";
 import { FONT, RADIUS, useTheme, type Palette } from "@/lib/theme";
 
 /**
- * Today's plate, grouped by meal — the website's `MealTimeline`, read-only
- * for now. Editing, repeating and swapping readings arrive with logging.
+ * Today's plate, grouped by meal — the website's `MealTimeline`.
+ *
+ * Each meal can be removed. A meal still waiting to reach the server says so
+ * while the phone is offline, and one the server refused says why, so
+ * nothing on this list is quietly not saved.
  */
+
+export type MealState = {
+  /** Meals only this phone has so far. */
+  unsynced?: Set<string>;
+  /** Meals the server refused, with its reason. */
+  refused?: Map<string, string>;
+  /** Only worth saying "waiting" when there is no signal to send it on. */
+  offline?: boolean;
+};
 
 function mealMeta(p: Palette, meal: MealSlot) {
   return {
@@ -24,7 +36,15 @@ function confidenceDot(p: Palette, c: FoodEntry["confidence"]) {
   return { high: p.mint, medium: p.sun, low: p.peach }[c];
 }
 
-export function MealTimeline({ entries }: { entries: FoodEntry[] }) {
+export function MealTimeline({
+  entries,
+  onRemove,
+  state = {},
+}: {
+  entries: FoodEntry[];
+  onRemove?: (entry: FoodEntry) => void;
+  state?: MealState;
+}) {
   const p = useTheme();
   const groups = MEAL_SLOTS.map((meal) => ({ meal, items: entries.filter((e) => e.meal === meal) })).filter(
     (g) => g.items.length > 0,
@@ -55,7 +75,19 @@ export function MealTimeline({ entries }: { entries: FoodEntry[] }) {
             </View>
             <View style={{ gap: 8 }}>
               {items.map((entry) => (
-                <FoodSticker key={entry.id} entry={entry} soft={meta.soft} />
+                <FoodSticker
+                  key={entry.id}
+                  entry={entry}
+                  soft={meta.soft}
+                  onRemove={onRemove}
+                  note={
+                    state.refused?.has(entry.id)
+                      ? { text: `Not saved: ${state.refused.get(entry.id)}`, alarm: true }
+                      : state.offline && state.unsynced?.has(entry.id)
+                        ? { text: "⏳ On this phone — sends when you’re back online", alarm: false }
+                        : null
+                  }
+                />
               ))}
             </View>
           </View>
@@ -65,7 +97,17 @@ export function MealTimeline({ entries }: { entries: FoodEntry[] }) {
   );
 }
 
-function FoodSticker({ entry, soft }: { entry: FoodEntry; soft: string }) {
+function FoodSticker({
+  entry,
+  soft,
+  onRemove,
+  note,
+}: {
+  entry: FoodEntry;
+  soft: string;
+  onRemove?: (entry: FoodEntry) => void;
+  note: { text: string; alarm: boolean } | null;
+}) {
   const p = useTheme();
   return (
     <View
@@ -94,8 +136,22 @@ function FoodSticker({ entry, soft }: { entry: FoodEntry; soft: string }) {
           <Chip label="F" value={entry.fat} color={p.sun} />
           {entry.fiber > 0 ? <Chip label="Fib" value={entry.fiber} color={p.leaf} /> : null}
         </View>
+        {note ? (
+          <Text style={[styles.note, { color: note.alarm ? p.destructive : p.inkSoft }]}>{note.text}</Text>
+        ) : null}
       </View>
       <Text style={[styles.foodKcal, { color: p.peach }]}>{Math.round(entry.calories)}</Text>
+      {onRemove ? (
+        <Pressable
+          onPress={() => onRemove(entry)}
+          accessibilityRole="button"
+          accessibilityLabel={`Remove ${entry.name}`}
+          hitSlop={6}
+          style={({ pressed }) => [styles.remove, pressed && { backgroundColor: p.muted }]}
+        >
+          <Text style={[styles.removeGlyph, { color: p.inkSoft }]}>✕</Text>
+        </Pressable>
+      ) : null}
     </View>
   );
 }
@@ -144,4 +200,7 @@ const styles = StyleSheet.create({
   chip: { borderRadius: 999, paddingHorizontal: 6, paddingVertical: 2 },
   chipText: { fontFamily: FONT.display, fontSize: 10 },
   foodKcal: { fontFamily: FONT.display, fontSize: 16 },
+  note: { fontFamily: FONT.bodySemi, fontSize: 11, marginTop: 4 },
+  remove: { width: 32, height: 32, borderRadius: 16, alignItems: "center", justifyContent: "center", marginLeft: -4 },
+  removeGlyph: { fontFamily: FONT.bodyBold, fontSize: 13 },
 });

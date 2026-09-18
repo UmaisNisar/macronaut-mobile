@@ -1,0 +1,78 @@
+import type { Row } from "@/lib/data/rows";
+import { RemoteError, type Remote } from "@/lib/data/sync";
+
+/**
+ * A stand-in for Supabase that keeps rows the way the real tables do, so the
+ * push and pull code can be run end to end without a network. Its failure
+ * switches mimic the two kinds that matter: the connection dropping, and the
+ * server rejecting a row.
+ */
+export function fakeServer(seed: { profile: Row; goals: Row[]; food?: Row[]; daily?: Row[] }) {
+  const food = new Map<string, Row>((seed.food ?? []).map((r) => [r.id, r]));
+  const daily = new Map<string, Row>((seed.daily ?? []).map((r) => [r.log_date, r]));
+  const calls: string[] = [];
+  const state = {
+    /** Every request fails as if the phone had no signal. */
+    offline: false,
+    /** Fail the next N requests as if the phone had no signal. */
+    dropNext: 0,
+    /** Meal names the server refuses, as a constraint would. */
+    reject: new Set<string>(),
+  };
+
+  function gate(call: string) {
+    calls.push(call);
+    if (state.offline) throw new RemoteError("Network request failed", false);
+    if (state.dropNext > 0) {
+      state.dropNext -= 1;
+      throw new RemoteError("Network request failed", false);
+    }
+  }
+
+  const byDate = (start: string, end: string) =>
+    [...food.values()]
+      .filter((r) => r.log_date >= start && r.log_date <= end)
+      .sort((a, b) => a.created_at.localeCompare(b.created_at));
+
+  const remote: Remote = {
+    async profile() {
+      gate("profile");
+      return seed.profile;
+    },
+    async goals() {
+      gate("goals");
+      return seed.goals;
+    },
+    async weights() {
+      gate("weights");
+      return [];
+    },
+    async food(start, end) {
+      gate(`food ${start}..${end}`);
+      return byDate(start, end);
+    },
+    async daily(start, end) {
+      gate(`daily ${start}..${end}`);
+      return [...daily.values()].filter((r) => r.log_date >= start && r.log_date <= end);
+    },
+    async insertFood(row) {
+      gate(`insert ${row.name}`);
+      if (state.reject.has(row.name)) {
+        throw new RemoteError('new row violates check constraint "food_entries_meal_check"', true);
+      }
+      if (!food.has(row.id)) food.set(row.id, row);
+    },
+    async deleteFood(id) {
+      gate(`delete ${id}`);
+      food.delete(id);
+    },
+    async upsertDay(row) {
+      gate(`day ${row.log_date}`);
+      const before = daily.get(row.log_date);
+      // Columns left out of an upsert keep their values, as in Postgres.
+      daily.set(row.log_date, { id: before?.id ?? `server-${row.log_date}`, coach: null, ...before, ...row });
+    },
+  };
+
+  return { remote, food, daily, calls, state };
+}

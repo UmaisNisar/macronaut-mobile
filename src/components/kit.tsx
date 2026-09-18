@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import { Platform, StyleSheet, Text, View, type TextStyle, type ViewStyle } from "react-native";
+import { ActivityIndicator, Platform, Pressable, StyleSheet, Text, View, type TextStyle, type ViewStyle } from "react-native";
 import { Canvas, Path } from "@shopify/react-native-skia";
 
 import { mix } from "@/lib/color";
@@ -115,6 +115,40 @@ export function StatusBadge({ status }: { status: DayStatus }) {
   );
 }
 
+/**
+ * The website's primary button: solid violet on a darker lip, which it sinks
+ * into when pressed.
+ */
+export function PrimaryButton({
+  label,
+  onPress,
+  busy,
+  disabled,
+}: {
+  label: string;
+  onPress: () => void;
+  busy?: boolean;
+  disabled?: boolean;
+}) {
+  return (
+    <Pressable
+      onPress={onPress}
+      disabled={busy || disabled}
+      accessibilityRole="button"
+      style={({ pressed }) => [
+        styles.primary,
+        {
+          boxShadow: `0px ${pressed ? 1 : 4}px 0px 0px #4f36c4`,
+          transform: [{ translateY: pressed ? 3 : 0 }],
+          opacity: disabled ? 0.6 : 1,
+        },
+      ]}
+    >
+      {busy ? <ActivityIndicator color="#fff" /> : <Text style={styles.primaryText}>{label}</Text>}
+    </Pressable>
+  );
+}
+
 /** A small rounded count: "954 kcal" beside a heading. */
 export function Pill({ children, color, soft }: { children: ReactNode; color: string; soft: string }) {
   return (
@@ -198,6 +232,14 @@ const styles = StyleSheet.create({
   },
   badgeEmoji: { fontSize: 14 },
   badgeText: { fontFamily: FONT.bodySemi, fontSize: 14 },
+  primary: {
+    height: 52,
+    borderRadius: RADIUS.pill,
+    backgroundColor: "#6a4ef0",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  primaryText: { color: "#fff", fontFamily: FONT.bodyBold, fontSize: 16 },
   pill: { borderRadius: RADIUS.pill, paddingHorizontal: 12, paddingVertical: 6 },
   pillText: { fontFamily: FONT.display, fontSize: 14 },
   squiggle: { height: 8, marginVertical: 20 },

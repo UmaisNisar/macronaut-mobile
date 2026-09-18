@@ -1,10 +1,21 @@
 import { useState } from "react";
 import { Redirect } from "expo-router";
-import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Alert, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
+import { Composer } from "@/components/composer";
 import { EnergyJar } from "@/components/energy-jar";
-import { horizontalGradient, Label, Pill, StatusBadge, Squiggle, Sticker, StickerHeading } from "@/components/kit";
+import { LogAgain } from "@/components/log-again";
+import {
+  horizontalGradient,
+  Label,
+  Pill,
+  PrimaryButton,
+  StatusBadge,
+  Squiggle,
+  Sticker,
+  StickerHeading,
+} from "@/components/kit";
 import { MacroMeters } from "@/components/macro-meters";
 import { MealTimeline } from "@/components/meal-timeline";
 import { Momo } from "@/components/momo";
@@ -15,7 +26,7 @@ import { useLocal, useLocalData } from "@/lib/data/local-data";
 import { longDayLabel, todayIso } from "@/lib/date";
 import { formatWeight } from "@/lib/nutrition";
 import { FONT, useTheme } from "@/lib/theme";
-import { loadToday, type TodayModel } from "@/lib/today";
+import { loadToday, type TodayScreen } from "@/lib/today";
 
 /**
  * Today — the website's Today page, drawn natively, from the phone's copy.
@@ -25,8 +36,8 @@ import { loadToday, type TodayModel } from "@/lib/today";
  * in newer ones when they arrive. The layout is the website's at phone width:
  * greeting, the jar, the plate, the week.
  *
- * Logging, the coach and the weigh-in bar come with the logging work; this
- * pass is about the page looking and feeling like Macronaut.
+ * Logging writes to the phone first and shows at once; the sync behind the
+ * screen carries it up. The coach and the weigh-in bar are still to come.
  */
 
 export default function Today() {
@@ -93,7 +104,12 @@ export default function Today() {
         {data ? <Day data={data} /> : null}
 
         {/* Here until there is a Profile screen to hold it. */}
-        <Pressable onPress={signOut} accessibilityRole="button" hitSlop={10} style={styles.signOutWrap}>
+        <Pressable
+          onPress={() => confirmSignOut(data?.outbox ?? null, signOut)}
+          accessibilityRole="button"
+          hitSlop={10}
+          style={styles.signOutWrap}
+        >
           <Text style={[styles.signOut, { color: p.inkSoft }]}>Sign out</Text>
         </Pressable>
       </ScrollView>
@@ -101,8 +117,33 @@ export default function Today() {
   );
 }
 
-function Day({ data }: { data: TodayModel }) {
+/**
+ * Signing out empties the phone. With meals still waiting to be sent, that
+ * would lose them, so it asks first — and says how many.
+ */
+function confirmSignOut(outbox: { waiting: number; changes: number } | null, signOut: () => Promise<void>) {
+  if (!outbox || outbox.waiting === 0) {
+    void signOut();
+    return;
+  }
+  // A day's rebuild can be all that is left; it is still worth not losing.
+  const waiting = Math.max(1, outbox.changes);
+  const message = `${waiting} change${waiting === 1 ? " hasn’t" : "s haven’t"} reached Macronaut yet. Signing out now loses ${waiting === 1 ? "it" : "them"}.`;
+  if (Platform.OS === "web") {
+    if (window.confirm(`${message}\n\nSign out anyway?`)) void signOut();
+    return;
+  }
+  Alert.alert("Sign out anyway?", message, [
+    { text: "Stay signed in", style: "cancel" },
+    { text: "Sign out", style: "destructive", onPress: () => void signOut() },
+  ]);
+}
+
+function Day({ data }: { data: TodayScreen }) {
   const p = useTheme();
+  const { status, logText, logAgain, remove, discardRefused } = useLocalData();
+  const today = todayIso();
+  const refused = data.outbox.refused.size;
   const { totals, targets, entries, journey } = data;
   const count = entries.length;
   const delta = data.deltaVsYesterday;
@@ -139,6 +180,28 @@ function Day({ data }: { data: TodayModel }) {
         />
       </Sticker>
 
+      {refused > 0 ? (
+        <Sticker tint="peach">
+          <StickerHeading
+            emoji="⚠️"
+            title={`${refused} meal${refused === 1 ? "" : "s"} couldn’t be saved`}
+            hint="Macronaut refused them, so they are only on this phone. Their reason is under each one."
+          />
+          <PrimaryButton label="Remove them" onPress={() => void discardRefused()} />
+        </Sticker>
+      ) : null}
+
+      <View>
+        <LogAgain
+          foods={data.frequent}
+          onRepeat={(food) => {
+            const source = data.recent.get(food.entryId);
+            if (source) void logAgain(source, today);
+          }}
+        />
+        <Composer onLog={(text) => logText(text, today)} />
+      </View>
+
       <Sticker>
         <StickerHeading
           emoji="🍱"
@@ -149,7 +212,11 @@ function Day({ data }: { data: TodayModel }) {
             </Pill>
           }
         />
-        <MealTimeline entries={entries} />
+        <MealTimeline
+          entries={entries}
+          onRemove={(entry) => void remove(entry)}
+          state={{ unsynced: data.outbox.unsynced, refused: data.outbox.refused, offline: status === "offline" }}
+        />
       </Sticker>
 
       <Sticker tint="berry">

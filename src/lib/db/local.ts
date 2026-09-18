@@ -9,6 +9,7 @@ import {
   type Row,
 } from "@/lib/data/rows";
 import type { Iso } from "@/lib/date";
+import { dailyColumns, rollUp, targetsForDate } from "@/lib/rollup";
 import type {
   DailyLog,
   FoodEntry,
@@ -151,6 +152,11 @@ export async function applyPull(
       );
     }
 
+    // Anything written on the phone that the server has not got yet goes back
+    // on top — otherwise a meal logged while this pull was in flight would be
+    // replaced by the server's older picture of the day.
+    await reapplyPending(t, at);
+
     await setMeta(t, "synced_at", at);
     applied = true;
   });
@@ -188,4 +194,192 @@ export async function readDaily(db: Db, start: Iso, end: Iso): Promise<DailyLog[
 export async function readWeights(db: Db): Promise<WeightLog[]> {
   const rows = await db.all<Stored>("SELECT row FROM weight_logs ORDER BY logged_on");
   return rows.map((r) => toWeight(parse(r)));
+}
+
+/* ------------------------------------------------------------------ */
+/* Writes, and the queue that carries them to the server              */
+/* ------------------------------------------------------------------ */
+
+/**
+ * A write the server has not confirmed. `add_food` carries the whole row;
+ * `delete_food` names the meal; `recompute_day` asks for that date's
+ * `daily_logs` row to be rebuilt once the meals ahead of it have landed.
+ * An `error` means the server refused it outright — retrying would only be
+ * refused again — so it waits for the person rather than blocking the rest.
+ */
+export type OutboxOp = {
+  seq: number;
+  op: "add_food" | "delete_food" | "recompute_day";
+  ref: string;
+  payload: Row | null;
+  error: string | null;
+};
+
+type StoredOp = Omit<OutboxOp, "payload"> & { payload: string | null };
+const toOp = (r: StoredOp): OutboxOp => ({
+  ...r,
+  payload: r.payload ? (JSON.parse(r.payload) as Row) : null,
+});
+
+async function enqueue(t: RawDriver, op: OutboxOp["op"], ref: string, payload: Row | null, at: string) {
+  await t.run("INSERT INTO outbox (op, ref, payload, created_at) VALUES (?, ?, ?, ?)", [
+    op,
+    ref,
+    payload ? JSON.stringify(payload) : null,
+    at,
+  ]);
+}
+
+/** One rebuild per date, and always after the meals queued before it. */
+async function enqueueRecompute(t: RawDriver, date: Iso, at: string) {
+  await t.run("DELETE FROM outbox WHERE op = 'recompute_day' AND ref = ? AND error IS NULL", [date]);
+  await enqueue(t, "recompute_day", date, null, at);
+}
+
+/**
+ * Rebuild the phone's own `daily_logs` row for a date from the meals it
+ * holds, with the website's arithmetic, keeping any coach note already there.
+ */
+async function recomputeLocalDay(t: RawDriver, date: Iso, at: string): Promise<void> {
+  const owner = await getMeta(t, "owner");
+  const [profileRow] = await t.all<Stored>("SELECT row FROM profile LIMIT 1");
+  if (!owner || !profileRow) return;
+  const goals = (await t.all<Stored>("SELECT row FROM goal_snapshots ORDER BY effective_from")).map((r) =>
+    toGoal(parse(r)),
+  );
+  const entries = (
+    await t.all<Stored>("SELECT row FROM food_entries WHERE log_date = ? ORDER BY created_at", [date])
+  ).map((r) => toFood(parse(r)));
+  const targets = targetsForDate(goals, toProfile(parse(profileRow)), date);
+  const [existing] = await t.all<Stored>("SELECT row FROM daily_logs WHERE log_date = ?", [date]);
+  const before = existing ? parse(existing) : null;
+  const row: Row = {
+    id: before?.id ?? `local-${date}`,
+    ...dailyColumns(owner, date, targets, rollUp(entries, targets), at),
+    coach: before?.coach ?? null,
+    coach_generated_at: before?.coach_generated_at ?? null,
+    coach_signature: before?.coach_signature ?? null,
+  };
+  await t.run("INSERT OR REPLACE INTO daily_logs (id, log_date, row) VALUES (?, ?, ?)", [
+    row.id,
+    date,
+    JSON.stringify(row),
+  ]);
+}
+
+async function reapplyPending(t: RawDriver, at: string): Promise<void> {
+  const ops = (await t.all<StoredOp>("SELECT * FROM outbox ORDER BY seq")).map(toOp);
+  const dates = new Set<Iso>();
+  for (const o of ops) {
+    if (o.op === "add_food" && o.payload) {
+      await t.run(
+        "INSERT OR REPLACE INTO food_entries (id, log_date, created_at, row) VALUES (?, ?, ?, ?)",
+        [o.payload.id, o.payload.log_date, o.payload.created_at, JSON.stringify(o.payload)],
+      );
+      dates.add(o.payload.log_date);
+    } else if (o.op === "delete_food") {
+      await t.run("DELETE FROM food_entries WHERE id = ?", [o.ref]);
+      if (o.payload?.log_date) dates.add(o.payload.log_date);
+    }
+  }
+  for (const d of dates) await recomputeLocalDay(t, d, at);
+}
+
+/** Log meals: on the phone at once, and queued for the server. */
+export async function logFoods(db: Db, rows: Row[], at: string): Promise<void> {
+  if (!rows.length) return;
+  await db.tx(async (t) => {
+    const dates = new Set<Iso>();
+    for (const row of rows) {
+      await t.run("INSERT INTO food_entries (id, log_date, created_at, row) VALUES (?, ?, ?, ?)", [
+        row.id,
+        row.log_date,
+        row.created_at,
+        JSON.stringify(row),
+      ]);
+      await enqueue(t, "add_food", row.id, row, at);
+      dates.add(row.log_date);
+    }
+    for (const d of dates) {
+      await enqueueRecompute(t, d, at);
+      await recomputeLocalDay(t, d, at);
+    }
+  });
+}
+
+/**
+ * Remove a meal. Always queued, even when the meal itself has not reached
+ * the server yet: the add might be on its way up at this very moment, and a
+ * delete of something that is not there costs nothing.
+ */
+export async function deleteFood(db: Db, id: string, date: Iso, at: string): Promise<void> {
+  await db.tx(async (t) => {
+    await t.run("DELETE FROM food_entries WHERE id = ?", [id]);
+    await enqueue(t, "delete_food", id, { id, log_date: date }, at);
+    await enqueueRecompute(t, date, at);
+    await recomputeLocalDay(t, date, at);
+  });
+}
+
+/** Writes still to send, oldest first, leaving out any the server refused. */
+export async function pendingOps(db: Db): Promise<OutboxOp[]> {
+  return (await db.all<StoredOp>("SELECT * FROM outbox WHERE error IS NULL ORDER BY seq")).map(toOp);
+}
+
+/** The server has it. */
+export async function ack(db: Db, seq: number): Promise<void> {
+  await db.run("DELETE FROM outbox WHERE seq = ?", [seq]);
+}
+
+/** The server refused it for good; keep it, marked, for the person to see. */
+export async function markFailed(db: Db, seq: number, error: string): Promise<void> {
+  await db.run("UPDATE outbox SET error = ? WHERE seq = ?", [error.slice(0, 300), seq]);
+}
+
+/**
+ * Give up on writes the server refused: the meals they would have added come
+ * off the phone too, so what it shows is what the server has.
+ */
+export async function discardFailed(db: Db, at: string): Promise<void> {
+  await db.tx(async (t) => {
+    const failed = (await t.all<StoredOp>("SELECT * FROM outbox WHERE error IS NOT NULL")).map(toOp);
+    const dates = new Set<Iso>();
+    for (const o of failed) {
+      if (o.op === "add_food" && o.payload) {
+        await t.run("DELETE FROM food_entries WHERE id = ?", [o.ref]);
+        dates.add(o.payload.log_date);
+      }
+    }
+    await t.run("DELETE FROM outbox WHERE error IS NOT NULL");
+    for (const d of dates) await recomputeLocalDay(t, d, at);
+  });
+}
+
+export type OutboxState = {
+  /** Meals on this phone the server has not confirmed yet. */
+  unsynced: Set<string>;
+  /** Meals the server refused, with its reason. */
+  refused: Map<string, string>;
+  /** Everything still waiting, of any kind. */
+  waiting: number;
+  /** Of those, the ones a person made: meals added or removed. */
+  changes: number;
+};
+
+export async function outboxState(db: Db): Promise<OutboxState> {
+  const ops = (await db.all<StoredOp>("SELECT * FROM outbox ORDER BY seq")).map(toOp);
+  const unsynced = new Set<string>();
+  const refused = new Map<string, string>();
+  for (const o of ops) {
+    if (o.op !== "add_food") continue;
+    if (o.error) refused.set(o.ref, o.error);
+    else unsynced.add(o.ref);
+  }
+  const live = ops.filter((o) => !o.error);
+  return {
+    unsynced,
+    refused,
+    waiting: live.length,
+    changes: live.filter((o) => o.op !== "recompute_day").length,
+  };
 }
