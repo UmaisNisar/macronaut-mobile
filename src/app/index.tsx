@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useState } from "react";
 import { Redirect } from "expo-router";
 import {
   ActivityIndicator,
@@ -12,139 +12,26 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { useAuth } from "@/lib/auth";
+import { useLocal, useLocalData } from "@/lib/data/local-data";
 import { theme } from "@/lib/theme";
-import {
-  fetchDailyLogs,
-  fetchFoodEntries,
-  fetchGoalSnapshots,
-  fetchProfile,
-} from "@/lib/data/api";
-import { addDays, longDayLabel, todayIso } from "@/lib/date";
-import { computeTargets, round, scoreDay, STATUS_META } from "@/lib/nutrition";
-import { weekBudget } from "@/lib/insights";
-import type { DailyLog, FoodEntry, Macros, Profile, Targets } from "@/lib/schemas";
+import { longDayLabel, todayIso } from "@/lib/date";
+import { round, STATUS_META } from "@/lib/nutrition";
+import { loadToday } from "@/lib/today";
 
 /**
- * Today, from the real account.
+ * Today, from the phone's own copy of the account.
  *
- * The numbers are worked out on the device by the ported rules, from rows the
- * database hands over — the same split the website uses, where Postgres stores
- * and the app decides what the numbers mean. Nothing here is computed on a
- * server.
- *
- * It fetches on every focus for now. That is the thing the local database
- * replaces next: this screen should read from the phone and refresh behind
- * your back, not wait on the network to show you your breakfast.
+ * Nothing here waits on the network. The numbers come out of the local
+ * database the moment the screen mounts, and a sync running behind it swaps
+ * in newer ones when they arrive. With no signal the screen still shows the
+ * day as the phone last knew it, and says so.
  */
-
-type Loaded = {
-  profile: Profile;
-  targets: Targets;
-  entries: FoodEntry[];
-  totals: Macros;
-  score: number;
-  status: keyof typeof STATUS_META;
-  week: ReturnType<typeof weekBudget>;
-};
-
-const EMPTY: Macros = { calories: 0, protein: 0, carbs: 0, fat: 0, fiber: 0, sugar: 0 };
-
-function sum(entries: FoodEntry[]): Macros {
-  return entries.reduce<Macros>(
-    (a, e) => ({
-      calories: a.calories + e.calories,
-      protein: a.protein + e.protein,
-      carbs: a.carbs + e.carbs,
-      fat: a.fat + e.fat,
-      fiber: a.fiber + e.fiber,
-      sugar: a.sugar + e.sugar,
-    }),
-    EMPTY,
-  );
-}
-
-/** The plan in force on a date — history keeps the targets it was judged by. */
-function targetsFor(
-  goals: { effectiveFrom: string; targets: Targets }[],
-  profile: Profile,
-  dateIso: string,
-): Targets {
-  let chosen: Targets | null = null;
-  for (const g of goals) if (g.effectiveFrom <= dateIso) chosen = g.targets;
-  if (chosen) return chosen;
-  return computeTargets({
-    age: profile.age,
-    gender: profile.gender,
-    heightCm: profile.heightCm,
-    weightKg: profile.currentWeightKg,
-    targetWeightKg: profile.targetWeightKg,
-    weeklyLossKg: profile.weeklyLossKg,
-    activityLevel: profile.activityLevel,
-  });
-}
 
 export default function Today() {
   const { session, loading: authLoading, signOut } = useAuth();
-  const [data, setData] = useState<Loaded | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const { status, syncedAt, sync } = useLocalData();
+  const { value: data, error } = useLocal((db) => loadToday(db, todayIso()));
   const [refreshing, setRefreshing] = useState(false);
-
-  const load = useCallback(async () => {
-    const today = todayIso();
-    try {
-      const [profile, goals, entries, days] = await Promise.all([
-        fetchProfile(),
-        fetchGoalSnapshots(),
-        fetchFoodEntries(today, today),
-        fetchDailyLogs(addDays(today, -13), today),
-      ]);
-      if (!profile) {
-        setError("No profile yet — finish onboarding on the web app first.");
-        return;
-      }
-      const targets = targetsFor(goals, profile, today);
-      const totals = sum(entries);
-      const { score, status } = scoreDay({
-        totals,
-        targets,
-        entryCount: entries.length,
-      });
-      // Today's row may not exist yet; the week budget wants it either way.
-      const withToday: DailyLog[] = [
-        ...days.filter((d) => d.logDate !== today),
-        {
-          id: "today",
-          userId: profile.id,
-          logDate: today,
-          targets,
-          totals,
-          entryCount: entries.length,
-          score,
-          status,
-          coach: null,
-          coachGeneratedAt: null,
-          coachSignature: null,
-        },
-      ].sort((a, b) => a.logDate.localeCompare(b.logDate));
-
-      setError(null);
-      setData({
-        profile,
-        targets,
-        entries,
-        totals,
-        score,
-        status,
-        week: weekBudget(withToday, today, targets.calories),
-      });
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
-    }
-  }, []);
-
-  useEffect(() => {
-    if (session) void load();
-  }, [session, load]);
 
   if (authLoading) {
     return (
@@ -157,9 +44,22 @@ export default function Today() {
 
   const onRefresh = async () => {
     setRefreshing(true);
-    await load();
+    await sync();
     setRefreshing(false);
   };
+
+  // Nothing on the phone and never synced: the first sync is the only way
+  // there will be anything to show. Once it has run, an empty profile means
+  // the account has not been set up.
+  const neverSynced = syncedAt === null;
+  const waiting = data === undefined || (data === null && neverSynced && status !== "offline");
+  const notice =
+    error ??
+    (data === null && neverSynced && status === "offline"
+      ? "Can’t reach Macronaut, and nothing is saved on this phone yet."
+      : data === null && !neverSynced
+        ? "No profile yet — finish onboarding on the web app first."
+        : null);
 
   const eaten = data ? Math.round(data.totals.calories) : 0;
   const target = data?.targets.calories ?? 0;
@@ -187,14 +87,21 @@ export default function Today() {
           </Pressable>
         </View>
 
-        {error ? (
+        {status === "offline" && data ? (
+          <Text style={styles.offline}>
+            Offline · showing this phone’s copy
+            {syncedAt ? ` from ${stamp(syncedAt)}` : ""}
+          </Text>
+        ) : null}
+
+        {notice ? (
           <View style={styles.card}>
-            <Text style={styles.cardTitle}>That did not load</Text>
-            <Text style={styles.body}>{error}</Text>
+            <Text style={styles.cardTitle}>Nothing to show yet</Text>
+            <Text style={styles.body}>{notice}</Text>
           </View>
         ) : null}
 
-        {!data && !error ? (
+        {waiting && !notice ? (
           <View style={[styles.card, styles.center, { height: 180 }]}>
             <ActivityIndicator color={theme.violet} />
           </View>
@@ -256,6 +163,14 @@ export default function Today() {
   );
 }
 
+/** A sync time as the phone's clock reads it: "3:42 pm", or "Mon 3:42 pm". */
+function stamp(iso: string): string {
+  const d = new Date(iso);
+  const time = d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  const sameDay = d.toDateString() === new Date().toDateString();
+  return sameDay ? time : `${d.toLocaleDateString([], { weekday: "short" })} ${time}`;
+}
+
 function Row({ label, value }: { label: string; value: string }) {
   return (
     <View style={styles.row}>
@@ -289,6 +204,7 @@ const styles = StyleSheet.create({
   },
   title: { fontSize: 26, fontWeight: "800", color: theme.ink },
   link: { color: theme.violet, fontWeight: "700", fontSize: 14 },
+  offline: { fontSize: 12, color: theme.inkSoft, textAlign: "center" },
   card: { backgroundColor: theme.card, borderRadius: 24, padding: 18, gap: 8 },
   cardTitle: { fontSize: 15, fontWeight: "700", color: theme.ink, marginBottom: 2 },
   big: { fontSize: 48, fontWeight: "800", color: theme.ink, textAlign: "center" },

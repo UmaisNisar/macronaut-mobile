@@ -30,26 +30,57 @@ Anything that touches a secret — the Gemini key, the daily budget, the model
 fallback chain — stays server-side and will be reached over HTTP. A phone can
 never be trusted with it.
 
-## Where it is
+## How data moves
 
-The spine: the rules run on the device, proved by the one screen in
-`src/app/index.tsx`, which computes real targets, a real estimate and a real
-week budget rather than displaying constants.
+```
+Supabase (same project as the website)
+   │  data/api.ts      network only; returns Postgres rows untouched
+   ▼
+data/sync.ts           the last 42 days, re-pulled whole on each sync
+   ▼
+db/local.ts            SQLite on the phone; the window replaced in one transaction
+   ▼
+today.ts, screens      read the phone, never the network
+```
+
+- **Screens never wait on the network.** They read SQLite and render at once;
+  a sync runs behind them — on sign-in, when the app returns to the
+  foreground, and on pull-to-refresh — and they re-read when it lands.
+- **Why replace instead of merge:** the shared database has no `updated_at` on
+  meals, so the phone cannot ask what changed. Asking for the whole six-week
+  window and making it match exactly catches edits and deletions made on the
+  website, with no change to the website's schema.
+- **Rows are stored as Postgres sent them**, as JSON, and `data/rows.ts` maps
+  them on the way out — so a column the website adds arrives intact, and there
+  is one place that decides what a row means.
+- **Offline** keeps the last good copy and says so. A failed sync writes
+  nothing.
+- **Accounts:** the database belongs to whoever is signed in. Another account
+  signing in empties it first; signing out empties it.
+
+History older than six weeks stays on the phone once seen but is not
+refreshed; the History screen will pull older months on demand when it exists.
+Writes (logging a meal) come with the logging screen, through the same layer.
+
+## Running it
 
 ```bash
-npm test         # 122 tests, carried over from the website
-npm run typecheck
-npm start        # Expo dev server; press a for Android
+npm test           # 138 tests: the website's rules + the local database,
+                   # against real SQLite (Node's built-in node:sqlite)
+npm run typecheck  # app, then tests (which alone get Node's types)
+npm start          # Expo dev server; press a for Android
+npm run web        # the same app in a browser, used for headless checks
 ```
+
+The web build is a test harness, not a product. It uses single-page output
+because expo-router's static rendering cannot bundle expo-sqlite's web worker
+in development.
 
 ## What comes next
 
-1. **Supabase**: sign-in and the same tables the website reads, through the
-   JavaScript client. Row-level security already scopes every row to its owner.
-2. **Local-first storage**: SQLite on the device, syncing in the background.
-   This is the real reason for a native app — screens that are instant and work
-   with no signal, rather than a server round trip per tab.
-3. **The look**: the jar, Momo and the sticker cards, drawn with Skia.
-4. **Native where the web struggled**: ML Kit for barcodes, push through FCM
+1. **The look**: the jar, Momo and the sticker cards, drawn with Skia.
+2. **Logging**: meals written to the phone first and pushed when there is a
+   connection.
+3. **Native where the web struggled**: ML Kit for barcodes, push through FCM
    and APNs.
-5. **Release**: EAS builds, including iOS from Windows.
+4. **Release**: EAS builds, including iOS from Windows.
