@@ -1,6 +1,6 @@
-import { useRef, useState } from "react";
-import { Redirect, useScrollToTop } from "expo-router";
-import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
+import { useEffect, useRef, useState } from "react";
+import { Redirect, useLocalSearchParams, useScrollToTop } from "expo-router";
+import { Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { CoachPanel } from "@/components/coach-panel";
@@ -54,6 +54,7 @@ export default function Today() {
   const [refreshing, setRefreshing] = useState(false);
   const scroller = useRef<ScrollView>(null);
   useScrollToTop(scroller);
+  const start = useStartRequest();
 
   if (authLoading) return <SafeAreaView style={styles.screen} />;
   if (!session) return <Redirect href="/sign-in" />;
@@ -85,7 +86,9 @@ export default function Today() {
         ref={scroller}
         contentContainerStyle={styles.content}
         keyboardShouldPersistTaps="handled"
-        keyboardDismissMode="on-drag"
+        // A browser counts any scroll as a drag, even the one that brings a
+        // focused field into view, and would drop the keyboard it just raised.
+        keyboardDismissMode={Platform.OS === "web" ? "none" : "on-drag"}
         automaticallyAdjustKeyboardInsets
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={p.violet} />}
       >
@@ -113,11 +116,32 @@ export default function Today() {
 
         {waiting && !notice ? <Placeholder /> : null}
 
-        {data ? <Day data={data} /> : null}
+        {data ? <Day data={data} start={start} /> : null}
 
       </ScrollView>
     </SafeAreaView>
   );
+}
+
+/**
+ * A request to start logging at once, from a widget, a quick action or a
+ * link: `/?compose=type|photo|scan&at=<time>`. Each request carries the time
+ * it was made and is taken once, so coming back to Today later — with the
+ * same address still behind it — does not start it again. (Clearing the
+ * address instead redraws the screen from scratch, which undid the start.)
+ */
+let lastStart = "";
+function useStartRequest(): { with: "type" | "photo" | "scan"; at: number } | undefined {
+  const { compose, at } = useLocalSearchParams<{ compose?: string; at?: string }>();
+  const [start, setStart] = useState<{ with: "type" | "photo" | "scan"; at: number } | undefined>();
+  useEffect(() => {
+    if (compose !== "type" && compose !== "photo" && compose !== "scan") return;
+    const id = `${compose}@${at ?? ""}`;
+    if (id === lastStart) return;
+    lastStart = id;
+    setStart({ with: compose, at: Number(at) || Date.now() });
+  }, [compose, at]);
+  return start;
 }
 
 /**
@@ -145,7 +169,7 @@ function GuessNotice({ count }: { count: number }) {
   );
 }
 
-function Day({ data }: { data: TodayScreen }) {
+function Day({ data, start }: { data: TodayScreen; start?: { with: "type" | "photo" | "scan"; at: number } }) {
   const p = useTheme();
   const { status, logText, logPhoto, logBarcode, logAgain, askCoach, undoLog, discardRefused } = useLocalData();
   const undo = useUndo();
@@ -226,6 +250,7 @@ function Day({ data }: { data: TodayScreen }) {
           onPhoto={(image, note) => withBadges(logPhoto(image, note, today))}
           onBarcode={(code) => withBadges(logBarcode(code, today))}
           onUndo={undoLog}
+          start={start}
         />
       </View>
 

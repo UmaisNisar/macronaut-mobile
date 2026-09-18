@@ -1,6 +1,6 @@
 import { useRef, useState, type ReactNode, type RefObject } from "react";
 import { useScrollToTop } from "expo-router";
-import { RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Platform, RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { DOCK_CLEARANCE } from "@/components/dock";
@@ -39,7 +39,9 @@ export function Screen({
         ref={ref}
         contentContainerStyle={styles.content}
         keyboardShouldPersistTaps="handled"
-        keyboardDismissMode="on-drag"
+        // A browser counts any scroll as a drag, even the one that brings a
+        // focused field into view, and would drop the keyboard it just raised.
+        keyboardDismissMode={Platform.OS === "web" ? "none" : "on-drag"}
         automaticallyAdjustKeyboardInsets
         refreshControl={
           <RefreshControl

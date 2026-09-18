@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { KeyboardAvoidingView, Modal, Platform, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { CameraView, useCameraPermissions } from "expo-camera";
 
@@ -17,7 +17,16 @@ import { FONT, RADIUS, useTheme } from "@/lib/theme";
 
 const TYPES = ["ean13", "ean8", "upc_a", "upc_e"] as const;
 
-export function BarcodeScanner({ onCode, onDone }: { onCode: (code: string) => Promise<LogResult>; onDone: (result: LogResult) => void }) {
+export function BarcodeScanner({
+  onCode,
+  onDone,
+  openWhen,
+}: {
+  onCode: (code: string) => Promise<LogResult>;
+  onDone: (result: LogResult) => void;
+  /** Open by itself when this changes to a new value — a quick action, say. */
+  openWhen?: number;
+}) {
   const p = useTheme();
   const [open, setOpen] = useState(false);
   const [phase, setPhase] = useState<"scanning" | "manual">("scanning");
@@ -40,6 +49,12 @@ export function BarcodeScanner({ onCode, onDone }: { onCode: (code: string) => P
     setOpen(true);
     if (Platform.OS !== "web" && permission && !permission.granted && permission.canAskAgain) void requestPermission();
   };
+
+  useEffect(() => {
+    if (openWhen) start();
+    // Only a new request opens it, not a re-render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [openWhen]);
 
   async function look(code: string) {
     if (busy) return;

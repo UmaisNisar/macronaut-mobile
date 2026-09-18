@@ -36,6 +36,7 @@ vi.mock("@/lib/notify", () => ({
     world.booked = times.map((t) => t.getTime());
   },
 }));
+vi.mock("@/lib/widgets", () => ({ refreshWidgets: async () => undefined }));
 vi.mock("@/lib/date", async (original) => ({ ...(await original<typeof import("@/lib/date")>()), todayIso: () => TODAY }));
 
 const { syncInBackground } = await import("@/lib/data/headless");

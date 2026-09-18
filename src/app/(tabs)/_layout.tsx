@@ -4,7 +4,7 @@ import { Tabs } from "expo-router/js-tabs";
 import { Dock } from "@/components/dock";
 import { useAuth } from "@/lib/auth";
 import { useLocal, useLocalData } from "@/lib/data/local-data";
-import { readProfile } from "@/lib/db/local";
+import { readProfile, syncedAt } from "@/lib/db/local";
 
 /**
  * The five tabs, in the website's order, behind its dock. Signed-out people
@@ -14,11 +14,14 @@ import { readProfile } from "@/lib/db/local";
  */
 export default function TabsLayout() {
   const { session, loading } = useAuth();
-  const { db, syncedAt } = useLocalData();
-  const { value: profile } = useLocal(readProfile);
+  const { db } = useLocalData();
+  // Read together, so they always agree. Read apart, the sync time arrives a
+  // render before the profile it brought, and for that one render a new
+  // phone looks synced with no profile — and was sent to onboarding and back.
+  const { value: account } = useLocal(async (db) => ({ synced: (await syncedAt(db)) !== null, profile: await readProfile(db) }));
   if (loading) return null;
   if (!session) return <Redirect href="/sign-in" />;
-  if (db && syncedAt && profile === null) return <Redirect href="/onboarding" />;
+  if (db && account?.synced && account.profile === null) return <Redirect href="/onboarding" />;
 
   return (
     <Tabs

@@ -3,6 +3,7 @@ import { readDaily, readProfile } from "@/lib/db/local";
 import { todayIso } from "@/lib/date";
 import { bookReminders, canNotify } from "@/lib/notify";
 import { reminderMessage, reminderTimes } from "@/lib/reminders";
+import { refreshWidgets } from "@/lib/widgets";
 
 /**
  * What the phone shows outside the app — the booked evening nudges, and the
@@ -34,5 +35,5 @@ export async function rebookReminders(db: Db | null): Promise<void> {
 
 /** Everything outside the app, at once. Never throws: none of it is worth failing a sync over. */
 export async function refreshSurfaces(db: Db | null): Promise<void> {
-  await rebookReminders(db).catch(() => undefined);
+  await Promise.all([rebookReminders(db).catch(() => undefined), refreshWidgets(db).catch(() => undefined)]);
 }

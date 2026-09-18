@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Platform, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 
 import { BarcodeScanner } from "@/components/barcode-scanner";
@@ -54,6 +54,7 @@ export function Composer({
   onPhoto,
   onBarcode,
   onUndo,
+  start,
   title = "Tell me what you ate 🍜",
 }: {
   /** The website says "Add something to this day 🍜" on a past day. */
@@ -64,6 +65,12 @@ export function Composer({
   onBarcode?: (code: string) => Promise<LogResult>;
   /** Take back what was just logged, from its own card. */
   onUndo?: (entries: FoodEntry[]) => Promise<void>;
+  /**
+   * Start straight away — from a widget, a quick action or a link: the
+   * keyboard up, the camera open, or the scanner open. A new `at` starts it
+   * again; the same one does not.
+   */
+  start?: { with: "type" | "photo" | "scan"; at: number };
 }) {
   const p = useTheme();
   const [text, setText] = useState("");
@@ -73,6 +80,17 @@ export function Composer({
   const [busy, setBusy] = useState(false);
   const [step, setStep] = useState(0);
   const [listening, setListening] = useState(false);
+  const input = useRef<TextInput>(null);
+  const [scanAt, setScanAt] = useState<number | undefined>(undefined);
+
+  useEffect(() => {
+    if (!start) return;
+    if (start.with === "type") setTimeout(() => input.current?.focus(), 350);
+    else if (start.with === "photo") void photo();
+    else if (onBarcode) setScanAt(start.at);
+    // A new request starts it, not a re-render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [start?.at]);
 
   useEffect(() => {
     if (!busy) return;
@@ -134,6 +152,7 @@ export function Composer({
             <Text style={[styles.title, { color: p.ink }]}>{title}</Text>
             <View style={[styles.field, { backgroundColor: p.inset, boxShadow: `inset 0px 2px 6px ${alpha(p.violet, 0.1)}` }]}>
               <TextInput
+                ref={input}
                 value={text}
                 onChangeText={(v) => {
                   setText(v);
@@ -199,6 +218,7 @@ export function Composer({
           {onBarcode ? (
             <View style={styles.half}>
               <BarcodeScanner
+                openWhen={scanAt}
                 onCode={onBarcode}
                 onDone={(result) => {
                   setFound(null);
