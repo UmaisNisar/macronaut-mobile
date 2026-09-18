@@ -151,6 +151,8 @@ export async function push(
   remote: Remote,
   owner: string,
   now: string = new Date().toISOString(),
+  /** Told about each write the server refused for good, which is set aside. */
+  onRefused?: (op: string, message: string) => void,
 ): Promise<number> {
   let sent = 0;
   for (const op of await pendingOps(db)) {
@@ -192,6 +194,7 @@ export async function push(
     } catch (e) {
       if (e instanceof RemoteError && e.permanent) {
         await markFailed(db, op.seq, e.message);
+        onRefused?.(op.op, e.message);
         continue;
       }
       throw e;

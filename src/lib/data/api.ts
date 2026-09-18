@@ -1,6 +1,7 @@
 import { supabase } from "@/lib/supabase/client";
 import { isPermanent, RemoteError, type Remote } from "@/lib/data/sync";
 import type { Row } from "@/lib/data/rows";
+import type { ExportRows } from "@/lib/export";
 
 /**
  * The network, and nothing else.
@@ -164,3 +165,38 @@ export const remote: Remote = {
     if (error) fail("save the day", error, status);
   },
 };
+
+/**
+ * Every row of a table the person owns, a page at a time: the server hands
+ * back at most a thousand rows per request, and an export has to hold them
+ * all.
+ */
+async function everything(table: string, order: string, what: string): Promise<Row[]> {
+  const PAGE = 1000;
+  const rows: Row[] = [];
+  for (let from = 0; ; from += PAGE) {
+    const { data, error } = await supabase
+      .from(table)
+      .select("*")
+      .order(order, { ascending: true })
+      .order("id", { ascending: true })
+      .range(from, from + PAGE - 1);
+    if (error) fail(what, error);
+    rows.push(...((data ?? []) as Row[]));
+    if (!data || data.length < PAGE) return rows;
+  }
+}
+
+/** The whole account from the server, for an export. Null when it has no profile. */
+export async function exportRows(): Promise<ExportRows | null> {
+  const profile = await remote.profile();
+  if (!profile) return null;
+  const [goals, food, daily, weights, achievements] = await Promise.all([
+    everything("goal_snapshots", "effective_from", "load your plan history"),
+    everything("food_entries", "created_at", "load your meals"),
+    everything("daily_logs", "log_date", "load your days"),
+    everything("weight_logs", "logged_on", "load your weigh-ins"),
+    everything("achievements", "unlocked_on", "load your badges"),
+  ]);
+  return { profile, goals, food, daily, weights, achievements };
+}

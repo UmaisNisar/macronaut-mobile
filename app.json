@@ -41,7 +41,17 @@
           "photosPermission": "Macronaut reads a meal from a photo you pick.",
           "microphonePermission": false
         }
-      ]
+      ],
+      "expo-sharing",
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Macronaut reads the barcode on packaged food.",
+          "microphonePermission": false,
+          "recordAudioAndroid": false
+        }
+      ],
+      "expo-notifications"
     ],
     "experiments": {
       "typedRoutes": true,

@@ -33,6 +33,7 @@ import {
   type PlanChange,
   saveWeightCoach,
   searchFood,
+  setReminder,
   syncedAt as readSyncedAt,
   unlockAchievements,
 } from "@/lib/db/local";
@@ -42,7 +43,10 @@ import { dailyTemplate, reportTemplate, weightTemplate, type DailyCoachContext, 
 import { weightCoachContext } from "@/lib/coach";
 import type { AiWeightNote } from "@/lib/schemas";
 import { addDays } from "@/lib/date";
-import { entriesFromPhoto, entriesFromReading, repeatEntry, type Logged, type MealReading } from "@/lib/logging";
+import { entriesFromBarcode, entriesFromPhoto, entriesFromReading, repeatEntry, type Logged, type MealReading } from "@/lib/logging";
+import { askToNotify, bookReminders, canNotify, notificationsSupported } from "@/lib/notify";
+import { reminderMessage, reminderTimes } from "@/lib/reminders";
+import { dismissFailedPhotos, drainPhotos, queuePhoto, readPhotoQueue } from "@/lib/photo-queue";
 import { accountCall, readMeal, writeCoach, writeReport, writeWeightCoach, type KeyStatus } from "@/lib/data/reader";
 import { toFood } from "@/lib/data/rows";
 import type { FoodEntry, OnboardingInput } from "@/lib/schemas";
@@ -50,6 +54,7 @@ import { onboardingProblem, setUpAccount } from "@/lib/onboarding";
 import { openLocalDb } from "@/lib/db/open";
 import { todayIso } from "@/lib/date";
 import { supabase } from "@/lib/supabase/client";
+import { reportError } from "@/lib/error-report";
 
 /**
  * The phone's copy of the account, kept fresh behind the screens.
@@ -80,7 +85,11 @@ export type SyncStatus = "syncing" | "idle" | "offline";
 export type Badge = { key: string; name: string; emoji: string };
 
 /** What was logged, anything worth saying about how it was read, and badges it earned. */
-export type LogResult = { added: FoodEntry[]; notice: string | null; unlocked: Badge[] } | { error: string };
+export type LogResult =
+  | { added: FoodEntry[]; notice: string | null; unlocked: Badge[] }
+  /** A photo taken with no signal: kept on the phone, read once there is. */
+  | { queued: true; notice: string }
+  | { error: string };
 
 type LocalData = {
   /** Null until the database is open and belongs to the signed-in user. */
@@ -92,8 +101,17 @@ type LocalData = {
   sync: () => Promise<void>;
   /** Log what was typed: the meals now on the phone, or why there are none. */
   logText: (text: string, date: string) => Promise<LogResult>;
-  /** Log a photographed meal. Needs signal: there is no offline guess at pixels. */
+  /**
+   * Log a photographed meal. There is no offline guess at pixels, so with no
+   * signal the photo is kept and read once there is.
+   */
   logPhoto: (imageBase64: string, note: string | undefined, date: string) => Promise<LogResult>;
+  /** Log a packaged food by its barcode, off the label. Needs signal. */
+  logBarcode: (code: string, date: string) => Promise<LogResult>;
+  /** Clear the queued photos that were read and could not be used. */
+  dismissPhotos: () => Promise<void>;
+  /** True while queued photos are being read. */
+  readingPhotos: boolean;
   logAgain: (entry: FoodEntry, date: string) => Promise<Badge[]>;
   /**
    * Write today's coach note and keep it on the day. Null when there is a
@@ -135,6 +153,11 @@ type LocalData = {
    * bring them onto the phone. Needs signal. Null when done, or why not.
    */
   setUp: (data: OnboardingInput) => Promise<string | null>;
+  /**
+   * The evening nudge at an hour, or off. Asks for permission to notify
+   * first, from the press that turned it on. Null when saved, or why not.
+   */
+  setReminderHour: (hour: number | null) => Promise<string | null>;
 };
 
 const Ctx = createContext<LocalData | null>(null);
@@ -198,7 +221,7 @@ export function LocalDataProvider({ children }: { children: ReactNode }) {
       try {
         // Up before down: the phone's own writes reach the server first, so
         // the pull that follows already includes them.
-        await push(opened, remote, userId);
+        await push(opened, remote, userId, undefined, (op, message) => reportError("sync-refused", message, op));
         const wrote = await pull(opened, remote, userId, todayIso());
         if (wrote) {
           setSyncedAt(await readSyncedAt(opened));
@@ -325,13 +348,75 @@ export function LocalDataProvider({ children }: { children: ReactNode }) {
   const logPhoto = useCallback(
     async (imageBase64: string, note: string | undefined, date: string): Promise<LogResult> => {
       if (!ready || !userId) return { error: NOT_READY };
-      const reading = await readMeal({ kind: "photo", imageBase64, mimeType: "image/jpeg", note, today: todayIso() });
+      // Known to be offline: keep it at once rather than wait out a timeout.
+      const reading: MealReading | { error: string } =
+        status === "offline"
+          ? { unreachable: true }
+          : await readMeal({ kind: "photo", imageBase64, mimeType: "image/jpeg", note, today: todayIso() });
       if ("error" in reading) return reading;
+      if ("unreachable" in reading) {
+        await queuePhoto(ready, { id: randomUUID(), logDate: date, note: note?.trim() || null, image: imageBase64, at: new Date().toISOString() });
+        // A sync now finds out there is no signal and books its retries; the
+        // first one that gets through reads the photo (see drainQueue).
+        afterWrite();
+        return { queued: true, notice: "No signal, so the photo is saved on this phone. Momo will read it as soon as you’re back online." };
+      }
       const now = new Date().toISOString();
       return save(entriesFromPhoto(reading, note, { owner: userId, date, now, newId: randomUUID }), now);
     },
+    [ready, userId, status, save, afterWrite],
+  );
+
+  const logBarcode = useCallback(
+    async (code: string, date: string): Promise<LogResult> => {
+      if (!ready || !userId) return { error: NOT_READY };
+      const reading = await readMeal({ kind: "barcode", code, today: todayIso() });
+      if ("error" in reading) return reading;
+      const now = new Date().toISOString();
+      return save(entriesFromBarcode(code, reading, { owner: userId, date, now, newId: randomUUID }), now);
+    },
     [ready, userId, save],
   );
+
+  /**
+   * Read the photos taken offline, once a sync has just shown there is
+   * signal. One run at a time; the meals they give go up with the next sync.
+   */
+  const [readingPhotos, setReadingPhotos] = useState(false);
+  const draining = useRef(false);
+  const drainQueue = useCallback(async () => {
+    if (!ready || !userId || draining.current) return;
+    draining.current = true;
+    try {
+      if (!(await readPhotoQueue(ready)).some((photo) => !photo.error)) return;
+      setReadingPhotos(true);
+      const result = await drainPhotos(ready, {
+        owner: userId,
+        read: (photo) =>
+          readMeal({ kind: "photo", imageBase64: photo.image, mimeType: "image/jpeg", note: photo.note ?? undefined, today: todayIso() }),
+        newId: randomUUID,
+        now: () => new Date().toISOString(),
+      });
+      if (result.saved) {
+        await refreshBadges();
+        afterWrite();
+      } else if (result.failed) {
+        setRevision((r) => r + 1);
+      }
+    } finally {
+      draining.current = false;
+      setReadingPhotos(false);
+    }
+  }, [ready, userId, refreshBadges, afterWrite]);
+  useEffect(() => {
+    if (status === "idle") void drainQueue();
+  }, [status, drainQueue]);
+
+  const dismissPhotos = useCallback(async () => {
+    if (!ready) return;
+    await dismissFailedPhotos(ready);
+    setRevision((r) => r + 1);
+  }, [ready]);
 
   const logAgain = useCallback(
     async (entry: FoodEntry, date: string): Promise<Badge[]> => {
@@ -534,6 +619,41 @@ export function LocalDataProvider({ children }: { children: ReactNode }) {
     [ready, userId, session, sync, refreshBadges, afterWrite],
   );
 
+  const setReminderHour = useCallback(
+    async (hour: number | null): Promise<string | null> => {
+      if (!ready) return NOT_READY;
+      if (hour !== null && notificationsSupported && !(await askToNotify())) {
+        return "Notifications are off for Macronaut. Turn them on in your phone’s Settings to get the nudge.";
+      }
+      await setReminder(ready, hour, Intl.DateTimeFormat().resolvedOptions().timeZone ?? null, new Date().toISOString());
+      afterWrite();
+      return null;
+    },
+    [ready, afterWrite],
+  );
+
+  // The nudges this phone has booked follow the account: booked again after
+  // every change, so logging anything today takes today's back, and signing
+  // out (no profile) takes them all back.
+  const booked = useRef("");
+  useEffect(() => {
+    let live = true;
+    void (async () => {
+      const today = todayIso();
+      const profile = ready ? await readProfile(ready) : null;
+      const [day] = ready && profile?.reminderHour != null ? await readDaily(ready, today, today) : [];
+      const times = profile && (await canNotify()) ? reminderTimes({ hour: profile.reminderHour, now: new Date(), loggedToday: (day?.entryCount ?? 0) > 0 }) : [];
+      const message = reminderMessage(profile?.displayName ?? null);
+      const key = `${message.title}|${times.map((t) => t.getTime()).join(",")}`;
+      if (!live || key === booked.current) return;
+      booked.current = key;
+      await bookReminders(times, message);
+    })().catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [ready, revision]);
+
   const removeWeight = useCallback(
     async (date: string) => {
       if (!ready) return;
@@ -557,6 +677,9 @@ export function LocalDataProvider({ children }: { children: ReactNode }) {
     sync,
     logText,
     logPhoto,
+    logBarcode,
+    dismissPhotos,
+    readingPhotos,
     logAgain,
     askCoach,
     remove,
@@ -574,6 +697,7 @@ export function LocalDataProvider({ children }: { children: ReactNode }) {
     resetAccount,
     deleteAccount,
     setUp,
+    setReminderHour,
   };
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

@@ -647,6 +647,19 @@ export async function savePlan(db: Db, owner: string, change: PlanChange, today:
   return problem;
 }
 
+/**
+ * The evening nudge's hour, or null for none: the website's
+ * saveReminderSettingsAction. The time zone rides along, as it does there,
+ * so the website's own reminders fire at the same hour where the person is.
+ */
+export async function setReminder(db: Db, hour: number | null, timeZone: string | null, at: string): Promise<void> {
+  await db.tx(async (t) => {
+    const columns: Row = { reminder_hour: hour, ...(timeZone ? { time_zone: timeZone } : {}) };
+    await patchLocalProfile(t, columns);
+    await enqueueLatest(t, "patch_profile", "reminders", columns, at);
+  });
+}
+
 /** Remove a weigh-in; the current weight falls back to the newest one left. */
 export async function deleteWeight(db: Db, date: Iso, at: string): Promise<void> {
   await db.tx(async (t) => {
@@ -745,9 +758,16 @@ export async function unlockAchievements(
 }
 
 /** Log meals: on the phone at once, and queued for the server. */
-export async function logFoods(db: Db, rows: Row[], at: string): Promise<void> {
+export async function logFoods(
+  db: Db,
+  rows: Row[],
+  at: string,
+  /** More to do in the same transaction, so the two land together or not at all. */
+  alongside?: (t: RawDriver) => Promise<void>,
+): Promise<void> {
   if (!rows.length) return;
   await db.tx(async (t) => {
+    await alongside?.(t);
     const dates = new Set<Iso>();
     for (const row of rows) {
       await t.run("INSERT INTO food_entries (id, log_date, created_at, row) VALUES (?, ?, ?, ?)", [
@@ -825,12 +845,14 @@ export type OutboxState = {
   waiting: number;
   /** Of those, the ones a person made: meals added or removed. Notes and badges are made again. */
   changes: number;
+  /** Photos taken offline, still to be read. Counted in both of the above. */
+  photos: number;
 };
 
 /** Writes someone made by hand — the ones signing out would lose. The rest are worked out again. */
 const PERSON_MADE: ReadonlySet<OutboxOp["op"]> = new Set(["add_food", "delete_food", "upsert_weight", "delete_weight"]);
 /** A plan saved by hand is one too; the plan a weigh-in re-tunes is worked out again. */
-const madeByHand = (o: OutboxOp) => PERSON_MADE.has(o.op) || (o.op === "patch_profile" && o.ref === "plan");
+const madeByHand = (o: OutboxOp) => PERSON_MADE.has(o.op) || (o.op === "patch_profile" && (o.ref === "plan" || o.ref === "reminders"));
 
 export async function outboxState(db: Db): Promise<OutboxState> {
   const ops = (await db.all<StoredOp>("SELECT * FROM outbox ORDER BY seq")).map(toOp);
@@ -843,11 +865,13 @@ export async function outboxState(db: Db): Promise<OutboxState> {
     else unsynced.add(o.ref);
   }
   const live = ops.filter((o) => !o.error);
+  const [{ n: photos }] = await db.all<{ n: number }>("SELECT COUNT(*) AS n FROM photo_queue WHERE error IS NULL");
   return {
     unsynced,
     refused,
     weighIns,
-    waiting: live.length,
-    changes: live.filter(madeByHand).length,
+    waiting: live.length + photos,
+    changes: live.filter(madeByHand).length + photos,
+    photos,
   };
 }

@@ -1,3 +1,4 @@
+import { lookupBarcode } from "./barcode.ts";
 import { generateJson } from "./gemini.ts";
 import { FOOD_PHOTO_SYSTEM, FOOD_SCHEMA, FOOD_SYSTEM } from "./prompts.ts";
 import { AiFoodAnalysis, type AiFoodItem, type ReadMealRequest } from "./schema.ts";
@@ -94,9 +95,31 @@ export async function readMeal(
   store: Store,
   settings: Settings,
   now = new Date(),
+  fetcher: typeof fetch = fetch,
 ): Promise<Reply> {
   const access = await resolveAccess(store, user, settings);
   const date = usageDate(request.today, now);
+
+  if (request.kind === "barcode") {
+    // No model at all — the label has the numbers — but still the day's food
+    // allowance, so the lookup cannot be hammered: logBarcodeAction's rules.
+    const refused = await withinBudget(store, user, "food", date, access, settings);
+    if (refused) return { ok: false, fallback: false, message: refused };
+    const found = await lookupBarcode(request.code, fetcher);
+    if (!found.ok) return { ok: false, fallback: false, message: found.reason };
+    let corrections: Correction[] = [];
+    try {
+      corrections = await store.corrections();
+    } catch (error) {
+      console.warn("[read-meal] could not load corrections:", error);
+    }
+    const learned = applyCorrections([found.food], corrections);
+    return {
+      ok: true,
+      analysis: { foods: learned.foods, assumptions: ["Nutrition read from the product label via Open Food Facts."], note: "" },
+      notes: learned.notes,
+    };
+  }
 
   if (request.kind === "photo") {
     // Nothing to meter when there is nothing to call.

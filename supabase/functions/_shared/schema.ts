@@ -60,6 +60,11 @@ export const ReadMealRequest = z.discriminatedUnion("kind", [
     note: z.string().trim().max(240).optional(),
     today: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   }),
+  z.object({
+    kind: z.literal("barcode"),
+    code: z.string().trim().regex(/^\d{6,14}$/, "That does not look like a barcode."),
+    today: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  }),
 ]);
 export type ReadMealRequest = z.infer<typeof ReadMealRequest>;
 

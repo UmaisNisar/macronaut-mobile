@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { KeyForm } from "@/components/key-form";
@@ -12,7 +12,13 @@ import { confirmSignOut, confirmThen } from "@/lib/confirm";
 import type { KeyStatus } from "@/lib/data/reader";
 import { useLocal, useLocalData } from "@/lib/data/local-data";
 import { outboxState, readGoals, readProfile } from "@/lib/db/local";
-import { shortDayLabel, todayIso } from "@/lib/date";
+import { relativeDayLabel, shortDayLabel, todayIso } from "@/lib/date";
+import { exportRows } from "@/lib/data/api";
+import { recentErrors, type LoggedError } from "@/lib/error-report";
+import { buildExport, type ExportKind } from "@/lib/export";
+import { notificationsSupported } from "@/lib/notify";
+import { hourLabel, REMINDER_HOURS } from "@/lib/reminders";
+import { shareFile } from "@/lib/share-file";
 import { formatHeight, formatWeight } from "@/lib/nutrition";
 import { FONT, useTheme } from "@/lib/theme";
 
@@ -82,7 +88,7 @@ export default function You() {
         )}
       </Sticker>
 
-      <SwitchedOn outbox={data.outbox} />
+      <SwitchedOn outbox={data.outbox} reminderHour={profile.reminderHour} />
 
       <DataCard />
     </Screen>
@@ -103,7 +109,7 @@ function AiCard() {
 }
 
 /** "What's switched on": appearance, the sync, the small print, and signing out. */
-function SwitchedOn({ outbox }: { outbox: { waiting: number; changes: number } }) {
+function SwitchedOn({ outbox, reminderHour }: { outbox: { waiting: number; changes: number }; reminderHour: number | null }) {
   const p = useTheme();
   const { signOut } = useAuth();
   const { status } = useLocalData();
@@ -147,6 +153,9 @@ function SwitchedOn({ outbox }: { outbox: { waiting: number; changes: number } }
           </Text>
         </View>
       </View>
+      <Reminders hour={reminderHour} />
+      <Hiccups />
+      <ExportData />
       <Squiggle />
       <Text style={[styles.small, { color: p.inkSoft }]}>
         Momo gives estimates using population formulas and a language model. They’re great for spotting trends over weeks,
@@ -157,6 +166,162 @@ function SwitchedOn({ outbox }: { outbox: { waiting: number; changes: number } }
         <SmallButton label="Sign out" onPress={() => confirmSignOut(outbox, signOut)} />
       </View>
     </Sticker>
+  );
+}
+
+/**
+ * "Evening nudge" — the website's ReminderSettings. One notification at an
+ * hour you pick, only on days nothing is logged; permission is asked from the
+ * press that turns it on, never on launch.
+ */
+function Reminders({ hour }: { hour: number | null }) {
+  const p = useTheme();
+  const { setReminderHour } = useLocalData();
+  const [pending, setPending] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const pick = async (next: number | null) => {
+    setPending(true);
+    setProblem(await setReminderHour(next));
+    setPending(false);
+  };
+  return (
+    <>
+      <Squiggle />
+      <Text style={[styles.keyTitle, { color: p.ink }]}>Evening nudge</Text>
+      <Text style={[styles.small, { color: p.inkSoft, marginBottom: 10 }]}>
+        {hour === null
+          ? "One notification, only on days you have logged nothing at all."
+          : `On for ${hourLabel(hour)}. Only fires if the day is still empty.`}
+        {notificationsSupported ? "" : " (Set here; this browser build does not send them.)"}
+      </Text>
+      <View style={styles.hours}>
+        {REMINDER_HOURS.map((h) => {
+          const on = hour === h;
+          return (
+            <Pressable
+              key={h}
+              onPress={() => void pick(h)}
+              disabled={pending}
+              accessibilityRole="button"
+              accessibilityState={{ selected: on }}
+              style={[styles.hour, { backgroundColor: on ? p.violet : p.inset, boxShadow: `0px 2px 0px 0px ${on ? p.primaryLip : p.lip}`, opacity: pending ? 0.5 : 1 }]}
+            >
+              <Text style={[styles.smallText, { color: on ? "#fff" : p.ink }]}>{hourLabel(h)}</Text>
+            </Pressable>
+          );
+        })}
+        {hour !== null ? <SmallButton label="Turn off" onPress={() => void pick(null)} disabled={pending} /> : null}
+      </View>
+      {problem ? <Text style={[styles.problem, { color: p.destructive }]}>{problem}</Text> : null}
+    </>
+  );
+}
+
+const KIND_LABEL: Record<string, string> = {
+  "ai-fallback": "AI unavailable — used the offline estimator",
+  "ai-photo-failed": "Photo could not be read",
+  render: "A screen failed to draw",
+  uncaught: "Unexpected error",
+  "unhandled-rejection": "Background task failed",
+  "sync-refused": "A change the server would not take",
+};
+
+/**
+ * "Recent hiccups" — the website's ErrorLog: what went wrong lately, from
+ * either app, newest first, folded away and hidden entirely when there is
+ * nothing. Read from the server, so it needs signal.
+ */
+function Hiccups() {
+  const p = useTheme();
+  const { status, revision } = useLocalData();
+  const [errors, setErrors] = useState<LoggedError[] | null>(null);
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (status === "offline") return;
+    let live = true;
+    void recentErrors(10).then((list) => {
+      if (live && list) setErrors(list);
+    });
+    return () => {
+      live = false;
+    };
+  }, [status, revision]);
+  if (!errors?.length) return null;
+  return (
+    <>
+      <Squiggle />
+      <Pressable onPress={() => setOpen((v) => !v)} accessibilityRole="button" accessibilityState={{ expanded: open }} style={styles.hiccupHead}>
+        <Text style={[styles.keyTitle, { color: p.ink }]}>
+          Recent hiccups <Text style={[styles.count, { color: p.inkSoft }]}> {errors.length} </Text>
+        </Text>
+        <Text style={{ color: p.inkSoft }}>{open ? "⌃" : "⌄"}</Text>
+      </Pressable>
+      {open ? (
+        <View style={{ gap: 6, marginTop: 8 }}>
+          <Text style={[styles.small, { color: p.inkSoft }]}>
+            Things that went wrong recently. Nothing here needs action from you — it exists so a problem on your phone is not
+            invisible.
+          </Text>
+          {errors.map((e) => (
+            <View key={e.id} style={[styles.hiccup, { backgroundColor: p.inset }]}>
+              <Text style={[styles.hiccupTitle, { color: p.ink }]}>{KIND_LABEL[e.kind] ?? e.kind}</Text>
+              <Text style={[styles.small, { color: p.inkSoft }]}>{e.message}</Text>
+              <Label style={{ fontSize: 8, marginTop: 4 }}>
+                {relativeDayLabel(e.createdAt.slice(0, 10), todayIso())}
+                {e.path ? ` · ${e.path}` : ""}
+              </Label>
+            </View>
+          ))}
+        </View>
+      ) : null}
+    </>
+  );
+}
+
+/**
+ * "Take your data with you" — the website's three exports, built from the
+ * server's rows and handed to the share sheet. Needs signal.
+ */
+function ExportData() {
+  const p = useTheme();
+  const { status } = useLocalData();
+  const [busy, setBusy] = useState<ExportKind | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const run = async (kind: ExportKind) => {
+    setBusy(kind);
+    setProblem(null);
+    try {
+      const rows = await exportRows();
+      setProblem(rows ? await shareFile(buildExport(kind, rows, todayIso())) : "There is nothing to export yet.");
+    } catch (e) {
+      setProblem(e instanceof Error ? e.message : "The export could not be made.");
+    }
+    setBusy(null);
+  };
+  const options: { kind: ExportKind; label: string }[] = [
+    { kind: "all", label: "📦 Everything (JSON)" },
+    { kind: "food", label: "🍽️ Food log (CSV)" },
+    { kind: "weight", label: "⚖️ Weight log (CSV)" },
+  ];
+  return (
+    <>
+      <Squiggle />
+      <Text style={[styles.keyTitle, { color: p.ink }]}>Take your data with you</Text>
+      <Text style={[styles.small, { color: p.inkSoft, marginBottom: 10 }]}>
+        Months of weigh-ins are worth more than the app around them. No lock-in, no account needed to read these.
+      </Text>
+      <View style={styles.hours}>
+        {options.map((o) => (
+          <SmallButton
+            key={o.kind}
+            label={busy === o.kind ? "Preparing…" : o.label}
+            onPress={() => void run(o.kind)}
+            disabled={busy !== null || status === "offline"}
+          />
+        ))}
+      </View>
+      {problem ? <Text style={[styles.problem, { color: p.destructive }]}>{problem}</Text> : null}
+    </>
   );
 }
 
@@ -218,5 +383,11 @@ const styles = StyleSheet.create({
   setting: { borderRadius: 24, paddingHorizontal: 16, paddingVertical: 12, marginBottom: 10 },
   segments: { flexDirection: "row", gap: 6, marginTop: 10 },
   segment: { flex: 1, alignItems: "center", borderRadius: 999, paddingVertical: 8 },
+  hours: { flexDirection: "row", flexWrap: "wrap", gap: 8, alignItems: "center" },
+  hour: { borderRadius: 999, paddingHorizontal: 14, paddingVertical: 8 },
+  hiccupHead: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
+  count: { fontFamily: FONT.bodyBold, fontSize: 12 },
+  hiccup: { borderRadius: 16, paddingHorizontal: 14, paddingVertical: 10 },
+  hiccupTitle: { fontFamily: FONT.bodyBold, fontSize: 12 },
   dot: { width: 24, height: 24, borderRadius: 12, alignItems: "center", justifyContent: "center", marginTop: 2 },
 });

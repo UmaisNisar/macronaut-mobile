@@ -79,6 +79,19 @@ const MIGRATIONS: string[] = [
     row        TEXT NOT NULL
   );
   `,
+  // 5: photos taken with no signal, waiting to be read. Not rows the server
+  // knows about: once one is read, its meals are logged like any other and
+  // the photo goes. `error` is set when it was read and could not be used.
+  `
+  CREATE TABLE photo_queue (
+    id          TEXT PRIMARY KEY,
+    log_date    TEXT NOT NULL,
+    note        TEXT,
+    image       TEXT NOT NULL,
+    created_at  TEXT NOT NULL,
+    error       TEXT
+  );
+  `,
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS.length;
@@ -94,6 +107,7 @@ export const DATA_TABLES = [
   "ai_reports",
   "meta",
   "outbox",
+  "photo_queue",
 ] as const;
 
 export async function migrate(db: Db): Promise<void> {

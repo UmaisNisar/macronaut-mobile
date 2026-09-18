@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { View } from "react-native";
-import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from "expo-router";
+import { DarkTheme, DefaultTheme, Stack, ThemeProvider, type ErrorBoundaryProps } from "expo-router";
+import { Pressable, Text } from "react-native";
 import * as SplashScreen from "expo-splash-screen";
 import { StatusBar } from "expo-status-bar";
 import {
@@ -19,12 +20,14 @@ import {
 
 import { CandyBackground } from "@/components/candy-background";
 import { AuthProvider } from "@/lib/auth";
+import { installErrorReporter, reportError } from "@/lib/error-report";
 import { LocalDataProvider } from "@/lib/data/local-data";
 import { useTheme } from "@/lib/theme";
 
 // The splash stays up until the fonts are in, so no text is ever drawn in the
 // system font and then swapped — the jump the website avoids with font-display.
 void SplashScreen.preventAutoHideAsync();
+installErrorReporter();
 
 /**
  * The shell: who is signed in, the phone's copy of their account, the candy
@@ -71,5 +74,27 @@ export default function RootLayout() {
         </ThemeProvider>
       </LocalDataProvider>
     </AuthProvider>
+  );
+}
+
+/**
+ * A screen that failed to draw: noted in the error log, and a way back that
+ * is not closing the app. The website's global-error page, for a phone.
+ */
+export function ErrorBoundary({ error, retry }: ErrorBoundaryProps) {
+  useEffect(() => {
+    reportError("render", error.message, error.stack);
+  }, [error]);
+  return (
+    <View style={{ flex: 1, alignItems: "center", justifyContent: "center", padding: 24, gap: 12, backgroundColor: "#f7f5ff" }}>
+      <Text style={{ fontSize: 40 }}>🫠</Text>
+      <Text style={{ fontSize: 20, fontWeight: "700", color: "#2e2545", textAlign: "center" }}>Something went wrong</Text>
+      <Text style={{ fontSize: 14, color: "#6b6186", textAlign: "center" }}>
+        That screen could not be drawn. It has been noted, and nothing you saved is lost.
+      </Text>
+      <Pressable onPress={() => void retry()} accessibilityRole="button" style={{ marginTop: 8, backgroundColor: "#6a4ef0", borderRadius: 999, paddingHorizontal: 22, paddingVertical: 12 }}>
+        <Text style={{ color: "#fff", fontWeight: "700", fontSize: 15 }}>Try again</Text>
+      </Pressable>
+    </View>
   );
 }

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 
+import { BarcodeScanner } from "@/components/barcode-scanner";
 import { Label, PrimaryButton, Sticker } from "@/components/kit";
 import { Momo } from "@/components/momo";
 import { alpha, mix } from "@/lib/color";
@@ -39,17 +40,21 @@ const EXAMPLES = [
 export function Composer({
   onLog,
   onPhoto,
+  onBarcode,
   title = "Tell me what you ate 🍜",
 }: {
   /** The website says "Add something to this day 🍜" on a past day. */
   title?: string;
   onLog: (text: string) => Promise<LogResult>;
   onPhoto: (imageBase64: string, note: string | undefined) => Promise<LogResult>;
+  /** Scanning is offered on Today only, as on the website. */
+  onBarcode?: (code: string) => Promise<LogResult>;
 }) {
   const p = useTheme();
   const [text, setText] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [found, setFound] = useState<{ entries: FoodEntry[]; notice: string | null } | null>(null);
+  const [kept, setKept] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [step, setStep] = useState(0);
 
@@ -67,6 +72,12 @@ export function Composer({
     }
     setError(null);
     setText("");
+    if ("queued" in result) {
+      setFound(null);
+      setKept(result.notice);
+      return;
+    }
+    setKept(null);
     setFound({ entries: result.added, notice: result.notice });
   }
 
@@ -134,7 +145,7 @@ export function Composer({
           </Text>
         )}
 
-        <View style={styles.actions}>
+        <View style={[styles.actions, onBarcode ? styles.stacked : null]}>
           <Pressable
             onPress={photo}
             disabled={busy}
@@ -142,6 +153,7 @@ export function Composer({
             accessibilityLabel="Log a meal from a photo"
             style={({ pressed }) => [
               styles.photo,
+              onBarcode ? styles.half : null,
               {
                 borderColor: mix(p.violet, 35, p.inset),
                 backgroundColor: pressed ? mix(p.violet, 10, p.inset) : p.inset,
@@ -151,11 +163,35 @@ export function Composer({
           >
             <Text style={[styles.photoText, { color: p.ink }]}>📸 Photo</Text>
           </Pressable>
-          <View style={{ flex: 1 }}>
+          {onBarcode ? (
+            <View style={styles.half}>
+              <BarcodeScanner
+                onCode={onBarcode}
+                onDone={(result) => {
+                  setFound(null);
+                  show(result);
+                }}
+              />
+            </View>
+          ) : null}
+          {/* With three, the two small ones share a row and this one has the width. */}
+          <View style={onBarcode ? styles.whole : { flex: 1 }}>
             <PrimaryButton label="Let Momo look 🔍" onPress={submit} busy={busy} />
           </View>
         </View>
       </Sticker>
+
+      {kept ? (
+        <Sticker style={{ padding: 16 }} inset={false}>
+          <View style={styles.foundHead}>
+            <Label>Saved for later 📥</Label>
+            <Pressable onPress={() => setKept(null)} accessibilityRole="button" accessibilityLabel="Dismiss" hitSlop={10}>
+              <Text style={[styles.close, { color: p.inkSoft }]}>✕</Text>
+            </Pressable>
+          </View>
+          <Text style={[styles.notice, { color: p.inkSoft, marginTop: 0 }]}>{kept}</Text>
+        </Sticker>
+      ) : null}
 
       {found ? <FoundIt entries={found.entries} notice={found.notice} onClose={() => setFound(null)} /> : null}
     </View>
@@ -207,7 +243,10 @@ const styles = StyleSheet.create({
   hint: { fontFamily: FONT.body, fontSize: 12, marginTop: 12, marginBottom: 10 },
   working: { fontFamily: FONT.bodyBold, fontSize: 14 },
   actions: { flexDirection: "row", gap: 8, alignItems: "stretch" },
-  photo: { borderWidth: 2, borderRadius: RADIUS.pill, paddingHorizontal: 16, justifyContent: "center" },
+  stacked: { flexWrap: "wrap" },
+  half: { flexGrow: 1, flexBasis: "40%", minHeight: 48 },
+  whole: { flexBasis: "100%" },
+  photo: { borderWidth: 2, borderRadius: RADIUS.pill, paddingHorizontal: 16, justifyContent: "center", alignItems: "center" },
   photoText: { fontFamily: FONT.bodyBold, fontSize: 15 },
   notice: { fontFamily: FONT.body, fontSize: 12, marginTop: 12 },
   foundHead: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 12 },

@@ -43,7 +43,7 @@ export type Logged = { rows: Row[]; notice: string | null } | { error: string };
 /** Rows from a reading, the way the website's actions build them. */
 function rowsFrom(
   analysis: AiFoodAnalysis,
-  extra: { rawInput: string; source: "ai" | "estimator"; notes: string[] },
+  extra: { rawInput: string; source: "ai" | "estimator" | "manual"; notes: string[] },
   ctx: NewRowContext,
 ): Row[] | null {
   // Genuinely zero-calorie items stay; only an explicit "nothing" is dropped.
@@ -130,6 +130,18 @@ export function entriesFromPhoto(reading: MealReading, note: string | undefined,
   return rows
     ? { rows, notice: null }
     : { error: "No food could be picked out of that photo. Try a clearer shot, or type it instead." };
+}
+
+/**
+ * A packaged food by its barcode: the label's numbers, from Open Food Facts
+ * through the read-meal function. Filed as `manual`, as the website files
+ * it — nothing about it was estimated.
+ */
+export function entriesFromBarcode(code: string, reading: MealReading, ctx: NewRowContext): Logged {
+  if ("unreachable" in reading) return { error: "Looking a barcode up needs a connection. Try again once you’re back online." };
+  if (!reading.ok) return { error: reading.message };
+  const rows = rowsFrom(reading.analysis, { rawInput: `barcode ${code}`, source: "manual", notes: reading.notes }, ctx);
+  return rows ? { rows, notice: null } : { error: "That barcode is not in the database yet. Try describing it instead." };
 }
 
 /** Something eaten before, logged again: a copy, with no estimate made. */

@@ -29,7 +29,8 @@ const Reply = z.union([
 
 export type ReadRequest =
   | { kind: "text"; text: string; today: string }
-  | { kind: "photo"; imageBase64: string; mimeType: "image/jpeg"; note?: string; today: string };
+  | { kind: "photo"; imageBase64: string; mimeType: "image/jpeg"; note?: string; today: string }
+  | { kind: "barcode"; code: string; today: string };
 
 /** The website waits thirty seconds for the model; a phone in a queue should not. */
 const TEXT_TIMEOUT_MS = 20_000;

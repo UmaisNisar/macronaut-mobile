@@ -30,6 +30,7 @@ import { longDayLabel, todayIso } from "@/lib/date";
 import { formatWeight } from "@/lib/nutrition";
 import { FONT, useTheme } from "@/lib/theme";
 import { loadToday, type TodayScreen } from "@/lib/today";
+import { readPhotoQueue } from "@/lib/photo-queue";
 
 /**
  * Today — the website's Today page, drawn natively, from the phone's copy.
@@ -114,7 +115,7 @@ export default function Today() {
 
 function Day({ data }: { data: TodayScreen }) {
   const p = useTheme();
-  const { status, logText, logPhoto, logAgain, askCoach, remove, discardRefused } = useLocalData();
+  const { status, logText, logPhoto, logBarcode, logAgain, askCoach, remove, discardRefused } = useLocalData();
   const today = todayIso();
   const [unlocked, setUnlocked] = useState<Badge[]>([]);
   const celebrate = (badges: Badge[]) => {
@@ -186,8 +187,11 @@ function Day({ data }: { data: TodayScreen }) {
         <Composer
           onLog={(text) => withBadges(logText(text, today))}
           onPhoto={(image, note) => withBadges(logPhoto(image, note, today))}
+          onBarcode={(code) => withBadges(logBarcode(code, today))}
         />
       </View>
+
+      <PhotoQueue />
 
       <CoachPanel
         coach={data.coach}
@@ -233,6 +237,47 @@ function Day({ data }: { data: TodayScreen }) {
   );
 }
 
+/**
+ * Photos taken offline — the website's offline outbox strip: how many are
+ * waiting, that they are being read, and any that were read and could not be
+ * used, with their reason and a way to clear them.
+ */
+function PhotoQueue() {
+  const p = useTheme();
+  const { readingPhotos, dismissPhotos } = useLocalData();
+  const { value: queue } = useLocal(readPhotoQueue);
+  if (!queue?.length) return null;
+  const waiting = queue.filter((q) => !q.error).length;
+  const failed = queue.filter((q) => q.error);
+  return (
+    <View style={{ gap: 10 }}>
+      {waiting ? (
+        <View style={[styles.queue, { backgroundColor: p.card, boxShadow: `0px 3px 0px 0px ${p.lip}` }]}>
+          <Text style={{ fontSize: 20 }}>{readingPhotos ? "🔄" : "📥"}</Text>
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <Text style={[styles.queueTitle, { color: p.ink }]}>
+              {readingPhotos ? "Reading your offline photos…" : `${waiting} photo${waiting > 1 ? "s" : ""} waiting to be read`}
+            </Text>
+            <Text style={[styles.queueBody, { color: p.inkSoft }]}>
+              {readingPhotos ? "Hang on a moment." : "Saved on this phone. Momo reads them as soon as you have signal."}
+            </Text>
+          </View>
+        </View>
+      ) : null}
+      {failed.length ? (
+        <Sticker tint="peach">
+          <StickerHeading
+            emoji="📷"
+            title={`${failed.length} offline photo${failed.length > 1 ? "s" : ""} couldn’t be logged`}
+            hint={failed[0].error ?? undefined}
+          />
+          <PrimaryButton label="Clear" onPress={() => void dismissPhotos()} />
+        </Sticker>
+      ) : null}
+    </View>
+  );
+}
+
 /** A badge earned by the meal just logged — the website's "Achievement unlocked!". */
 function Unlocked({ badges, onClose }: { badges: Badge[]; onClose: () => void }) {
   const p = useTheme();
@@ -272,6 +317,9 @@ function Placeholder() {
 /** A sync time as the phone's clock reads it: "3:42 pm", or "Mon 3:42 pm". */
 
 const styles = StyleSheet.create({
+  queue: { flexDirection: "row", alignItems: "center", gap: 12, borderRadius: 24, paddingHorizontal: 16, paddingVertical: 12 },
+  queueTitle: { fontFamily: FONT.bodyBold, fontSize: 14 },
+  queueBody: { fontFamily: FONT.bodySemi, fontSize: 12, marginTop: 2 },
   screen: { flex: 1, backgroundColor: "transparent" },
   content: { padding: 16, paddingBottom: DOCK_CLEARANCE + 24, gap: 16 },
   header: { flexDirection: "row", alignItems: "center", gap: 12 },

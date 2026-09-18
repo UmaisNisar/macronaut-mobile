@@ -111,12 +111,22 @@ The function's secrets are set on the Supabase project, not here:
 on the website stop opening.
 
 ```bash
-npm run functions:check   # deno check, both functions
+npm run functions:check   # deno check, all three functions
 npm run functions:deploy  # read-meal, write-coach, account; uses the Supabase CLI login
 ```
 
-Still to come: barcodes, and reading a photo taken offline once back online
-(the website queues those).
+**Barcodes** go through read-meal too (`kind: "barcode"`), by the website's
+`logBarcodeAction`: no model and no key, the label's figures from Open Food
+Facts scaled to the serving, the day's food allowance, and the person's saved
+corrections. The phone reads the code with its own camera (expo-camera: ML
+Kit on Android, the system scanner on iOS); typing the number is always
+there too. Scanning is on Today only, as on the website.
+
+**Photos taken with no signal** wait in the phone's `photo_queue` table and
+are read, oldest first, after the next sync that gets through — the
+website's offline outbox. A photo leaves the queue only once it is read; one
+read and not usable (no key, nothing edible) is kept with its reason until
+cleared.
 
 A third function, `account`, handles your Gemini key and leaving:
 
@@ -192,10 +202,27 @@ profile, a plan from today, and a first weigh-in unless there is one — as the
 signed-in person, straight to the server rather than through the queue, since
 there is no account to be offline with yet. The phone then pulls them down.
 
+## The rest of You
+
+- **Evening nudge**: the website's reminder, at an hour you pick and only on
+  a day with nothing logged. The website sends web push from an hourly
+  server job; the phone books its own notifications for the week ahead
+  (expo-notifications, no push service) and books them again after every
+  change, so logging anything takes today's back. The hour is the account's
+  `reminder_hour`, shared with the website. A meal logged only on the
+  website reaches the phone's bookings the next time the phone syncs.
+- **Recent hiccups**: failures, written to the website's `error_log` through
+  its `record_error` function — uncaught errors, screens that failed to draw,
+  and changes the server refused for good — and listed as the website lists
+  them.
+- **Take your data with you**: the website's three exports (everything as
+  JSON, food and weight as CSV), built on the phone from the server's full
+  history and handed to the share sheet.
+
 ## Running it
 
 ```bash
-npm test           # 269 tests: the website's rules, the local database and
+npm test           # 289 tests: the website's rules, the local database and
                    # its queue against real SQLite (node:sqlite) and a fake
                    # server, the read-meal function, and the colour maths
 npm run typecheck  # app, then tests (which alone get Node's types)
@@ -239,8 +266,6 @@ The website's design, redrawn natively rather than approximated:
 
 ## What comes next
 
-1. **Not carried over yet**: reminders, the error log, data export,
-   barcodes, and reading a photo taken offline.
-2. **Native where the web struggled**: ML Kit for barcodes, push through FCM
-   and APNs for reminders.
-3. **Release**: EAS builds, including iOS from Windows.
+Everything the website does is on the phone. Left: **release** — EAS
+builds, including iOS from Windows, Sign in with Apple, and taking `exp://**`
+off the auth redirect list.
