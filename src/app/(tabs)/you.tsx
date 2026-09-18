@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Switch, Text, View } from "react-native";
 
 import { KeyForm } from "@/components/key-form";
 import { Chevron, Label, SmallButton, Squiggle, Sticker, StickerHeading } from "@/components/kit";
@@ -11,6 +11,7 @@ import { useAuth } from "@/lib/auth";
 import { confirmSignOut, confirmThen } from "@/lib/confirm";
 import type { KeyStatus } from "@/lib/data/reader";
 import { useLocal, useLocalData } from "@/lib/data/local-data";
+import { healthName, healthSettings, setHealth, type HealthSettings } from "@/lib/health";
 import { outboxState, readGoals, readProfile } from "@/lib/db/local";
 import { relativeDayLabel, shortDayLabel, todayIso } from "@/lib/date";
 import { exportRows } from "@/lib/data/api";
@@ -161,6 +162,7 @@ function SwitchedOn({ outbox, reminderHour }: { outbox: { waiting: number; chang
         </View>
       </View>
       <Reminders hour={reminderHour} />
+      {healthName ? <HealthLink name={healthName} /> : null}
       <Hiccups />
       <ExportData />
       <Squiggle />
@@ -221,6 +223,77 @@ function Reminders({ hour }: { hour: number | null }) {
       </View>
       {problem ? <Text style={[styles.problem, { color: p.destructive }]}>{problem}</Text> : null}
     </>
+  );
+}
+
+/**
+ * Apple Health or Health Connect: weigh-ins from a smart scale in, and each
+ * day's calories and protein out. Both off until turned on here, and both
+ * belong to this phone alone.
+ */
+function HealthLink({ name }: { name: string }) {
+  const p = useTheme();
+  const { sync } = useLocalData();
+  const [settings, setSettings] = useState<HealthSettings | null>(null);
+  const [pending, setPending] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  useEffect(() => {
+    void healthSettings().then(setSettings);
+  }, []);
+
+  const flip = async (change: Partial<Pick<HealthSettings, "readWeights" | "shareFood">>) => {
+    setPending(true);
+    setProblem(null);
+    const trouble = await setHealth(change);
+    setProblem(trouble);
+    setSettings(await healthSettings());
+    setPending(false);
+    // Straight away, not at the next sync: the scale's readings, the days out.
+    if (!trouble) void sync();
+  };
+
+  if (!settings) return null;
+  return (
+    <>
+      <Squiggle />
+      <Text style={[styles.keyTitle, { color: p.ink }]}>{name}</Text>
+      <Text style={[styles.small, { color: p.inkSoft, marginBottom: 6 }]}>Only this phone talks to {name}; the website doesn’t.</Text>
+      <HealthSwitch
+        label="Weigh-ins from your scale"
+        hint={`New weights in ${name} become weigh-ins here. Never over one you typed.`}
+        value={settings.readWeights}
+        disabled={pending}
+        onChange={(on) => void flip({ readWeights: on })}
+      />
+      <HealthSwitch
+        label="Share what you eat"
+        hint={`Each day’s calories and protein, kept up to date in ${name}.`}
+        value={settings.shareFood}
+        disabled={pending}
+        onChange={(on) => void flip({ shareFood: on })}
+      />
+      {problem ? <Text style={[styles.problem, { color: p.destructive }]}>{problem}</Text> : null}
+    </>
+  );
+}
+
+function HealthSwitch({ label, hint, value, disabled, onChange }: { label: string; hint: string; value: boolean; disabled: boolean; onChange: (on: boolean) => void }) {
+  const p = useTheme();
+  return (
+    <View style={styles.switchRow}>
+      <View style={{ flex: 1, minWidth: 0 }}>
+        <Text style={[styles.switchLabel, { color: p.ink }]}>{label}</Text>
+        <Text style={[styles.small, { color: p.inkSoft }]}>{hint}</Text>
+      </View>
+      <Switch
+        value={value}
+        onValueChange={onChange}
+        disabled={disabled}
+        accessibilityLabel={label}
+        trackColor={{ true: p.violet, false: p.muted }}
+        thumbColor="#fff"
+      />
+    </View>
   );
 }
 
@@ -377,6 +450,8 @@ function DataCard() {
 }
 
 const styles = StyleSheet.create({
+  switchRow: { flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 8 },
+  switchLabel: { fontFamily: FONT.bodyBold, fontSize: 15 },
   header: { flexDirection: "row", alignItems: "center", gap: 12, marginTop: -8 },
   meta: { fontFamily: FONT.bodySemi, fontSize: 14 },
   body: { fontFamily: FONT.bodySemi, fontSize: 14, lineHeight: 21 },

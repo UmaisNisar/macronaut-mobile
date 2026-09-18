@@ -61,6 +61,7 @@ import {
 import { askToNotify, canNotify, notificationsSupported } from "@/lib/notify";
 import { refreshSurfaces } from "@/lib/data/surfaces";
 import { startBackgroundSync, stopBackgroundSync } from "@/lib/background";
+import { importWeighIns } from "@/lib/health";
 import { dismissFailedPhotos, drainPhotos, queuePhoto, readPhotoQueue } from "@/lib/photo-queue";
 import { accountCall, readMeal, writeCoach, writeReport, writeWeightCoach, type KeyStatus } from "@/lib/data/reader";
 import { toFood } from "@/lib/data/rows";
@@ -256,6 +257,12 @@ export function LocalDataProvider({ children }: { children: ReactNode }) {
         // the pull that follows already includes them.
         await push(opened, remote, userId, undefined, (op, message) => reportError("sync-refused", message, op));
         const wrote = await pull(opened, remote, userId, todayIso());
+        // Weigh-ins from a scale, through Apple Health or Health Connect.
+        // They are new writes, so one more run sends them up.
+        if (await importWeighIns(opened, userId).catch(() => 0)) {
+          entry.again = true;
+          setRevision((r) => r + 1);
+        }
         if (wrote) {
           setSyncedAt(await readSyncedAt(opened));
           setRevision((r) => r + 1);

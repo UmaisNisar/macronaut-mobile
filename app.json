@@ -19,7 +19,11 @@
         "monochromeImage": "./assets/images/android-icon-monochrome.png"
       },
       "predictiveBackGestureEnabled": false,
-      "package": "com.umaisnisar.macronaut"
+      "package": "com.umaisnisar.macronaut",
+      "permissions": [
+        "android.permission.health.READ_WEIGHT",
+        "android.permission.health.WRITE_NUTRITION"
+      ]
     },
     "web": {
       "output": "single",
@@ -98,6 +102,23 @@
               "updatePeriodMillis": 1800000
             }
           ]
+        }
+      ],
+      [
+        "@kingstinct/react-native-healthkit",
+        {
+          "NSHealthShareUsageDescription": "Macronaut reads your weight, so weigh-ins from your scale appear without typing them.",
+          "NSHealthUpdateUsageDescription": "Macronaut writes each day's calories and protein to Apple Health, when you turn that on.",
+          "background": false
+        }
+      ],
+      "react-native-health-connect",
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "minSdkVersion": 26
+          }
         }
       ]
     ],
