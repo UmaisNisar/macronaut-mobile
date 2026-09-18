@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 
 import { mix } from "@/lib/color";
@@ -7,9 +7,13 @@ import type { FoodEntry } from "@/lib/schemas";
 import { FONT, RADIUS, useTheme } from "@/lib/theme";
 
 /**
- * "Find a meal you've had before…" — the website's FoodSearch. Searches on
- * submit, not per keystroke, and each result opens the day it was eaten.
+ * "Find a meal you've had before…" — the website's FoodSearch, and each
+ * result opens the day it was eaten. The website searches on submit; a phone
+ * keyboard's search key is easy to miss, so this searches once typing pauses,
+ * and only the latest search is ever shown.
  */
+
+const PAUSE_MS = 350;
 export function FoodSearch({
   today,
   search,
@@ -23,14 +27,31 @@ export function FoodSearch({
   const [term, setTerm] = useState("");
   const [results, setResults] = useState<FoodEntry[] | null>(null);
   const [pending, setPending] = useState(false);
+  const latest = useRef(0);
 
-  async function run() {
-    const query = term.trim();
-    if (query.length < 2) return;
-    setPending(true);
-    setResults(await search(query.slice(0, 60)));
-    setPending(false);
-  }
+  const run = useCallback(
+    async (value: string) => {
+      const query = value.trim();
+      const id = ++latest.current;
+      if (query.length < 2) {
+        setResults(null);
+        setPending(false);
+        return;
+      }
+      setPending(true);
+      const found = await search(query.slice(0, 60));
+      // A slower, older search must not replace a newer one's answer.
+      if (id !== latest.current) return;
+      setResults(found);
+      setPending(false);
+    },
+    [search],
+  );
+
+  useEffect(() => {
+    const timer = setTimeout(() => void run(term), PAUSE_MS);
+    return () => clearTimeout(timer);
+  }, [term, run]);
 
   return (
     <View style={{ marginBottom: 16 }}>
@@ -39,7 +60,7 @@ export function FoodSearch({
         <TextInput
           value={term}
           onChangeText={setTerm}
-          onSubmitEditing={() => void run()}
+          onSubmitEditing={() => void run(term)}
           returnKeyType="search"
           placeholder="Find a meal you've had before…"
           placeholderTextColor={mix(p.inkSoft, 70, p.inset)}

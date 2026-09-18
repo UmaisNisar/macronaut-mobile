@@ -1,7 +1,7 @@
 import { useMemo, useState, type ReactNode } from "react";
 import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 
-import { Label, Magnet, PrimaryButton, Squiggle } from "@/components/kit";
+import { Chevron, Label, Magnet, PrimaryButton, Squiggle } from "@/components/kit";
 import { mix } from "@/lib/color";
 import type { PlanChange } from "@/lib/db/local";
 import { todayIso } from "@/lib/date";
@@ -111,7 +111,7 @@ export function PlanEditor({ profile, onSave }: { profile: Profile; onSave: (cha
   }
 
   const unit = units === "metric" ? "kg" : "lb";
-  const field = [styles.field, { backgroundColor: p.inset, color: p.ink }];
+  const field = [styles.field, { backgroundColor: p.muted, color: p.ink }];
 
   return (
     <View style={{ gap: 20 }}>
@@ -119,19 +119,20 @@ export function PlanEditor({ profile, onSave }: { profile: Profile; onSave: (cha
         onPress={() => setOpen((v) => !v)}
         accessibilityRole="button"
         accessibilityState={{ expanded: open }}
-        style={[styles.fold, { backgroundColor: p.inset }]}
+        style={[styles.fold, { backgroundColor: p.muted }]}
       >
         <Text style={[styles.foldTitle, { color: p.ink }]}>About you</Text>
         <Text style={[styles.foldMeta, { color: p.inkSoft }]}>
-          {profile.age} · {units === "metric" ? `${round(resolvedHeightCm, 0)} cm` : `${feet}′${inches}″`} {open ? "⌃" : "⌄"}
+          {profile.age} · {units === "metric" ? `${round(resolvedHeightCm, 0)} cm` : `${feet}′${inches}″`}
         </Text>
+        <Chevron direction={open ? "up" : "down"} color={p.inkSoft} size={8} />
       </Pressable>
 
       {open ? (
         <View style={{ gap: 16 }}>
           <Row>
             <Group label="Name">
-              <TextInput value={displayName} onChangeText={setDisplayName} placeholder="Commander" maxLength={60} placeholderTextColor={mix(p.inkSoft, 60, p.inset)} style={field} />
+              <TextInput value={displayName} onChangeText={setDisplayName} placeholder="Commander" maxLength={60} placeholderTextColor={mix(p.inkSoft, 60, p.muted)} style={field} />
             </Group>
             <Group label="Age">
               <TextInput value={age} onChangeText={setAge} keyboardType="number-pad" style={field} />
@@ -257,7 +258,7 @@ export function PacePicker({ units, value, onChange, filled }: { units: UnitSyst
               styles.rate,
               solid
                 ? { backgroundColor: p.violetSolid, borderColor: "transparent", boxShadow: `0px 3px 0px 0px ${p.primaryLip}` }
-                : { backgroundColor: filled ? p.muted : p.inset, borderColor: on ? p.violet : "transparent" },
+                : { backgroundColor: filled ? p.muted : p.muted, borderColor: on ? p.violet : "transparent" },
             ]}
           >
             <Text style={[styles.rateValue, { color: solid ? "#fff" : p.ink }]}>{units === "metric" ? `${rate} kg` : `${round(kgToLb(rate), 1)} lb`}</Text>
@@ -286,14 +287,14 @@ export function ActivityPicker({ value, onChange, filled }: { value: ActivityLev
               styles.activity,
               solid
                 ? { backgroundColor: p.violetSolid, borderColor: "transparent", boxShadow: `0px 3px 0px 0px ${p.primaryLip}` }
-                : { backgroundColor: filled ? p.muted : p.inset, borderColor: on ? p.violet : "transparent" },
+                : { backgroundColor: filled ? p.muted : p.muted, borderColor: on ? p.violet : "transparent" },
             ]}
           >
             <View style={{ flex: 1 }}>
               <Text style={[styles.activityLabel, { color: solid ? "#fff" : p.ink }]}>{ACTIVITY_COPY[level].label}</Text>
               <Text style={[styles.activityDetail, { color: solid ? "rgba(255,255,255,0.85)" : p.inkSoft }]}>{ACTIVITY_COPY[level].detail}</Text>
             </View>
-            <View style={[styles.radio, { borderColor: on ? (solid ? "#fff" : p.violet) : p.track, backgroundColor: on ? (solid ? "#fff" : p.violet) : "transparent" }]} />
+            <View style={[styles.radio, { borderColor: on ? (solid ? "#fff" : p.violet) : mix(p.inkSoft, 40, p.muted), backgroundColor: on ? (solid ? "#fff" : p.violet) : "transparent" }]} />
           </Pressable>
         );
       })}
@@ -354,7 +355,7 @@ export function Chips({ options, value, onChange }: { options: { value: string; 
             onPress={() => onChange(o.value)}
             accessibilityRole="button"
             accessibilityState={{ selected: on }}
-            style={[styles.chip, { backgroundColor: on ? p.violetSolid : p.inset, boxShadow: `0px 3px 0px 0px ${on ? p.primaryLip : p.lip}` }]}
+            style={[styles.chip, { backgroundColor: on ? p.violetSolid : p.muted, boxShadow: `0px 3px 0px 0px ${on ? p.primaryLip : p.lip}` }]}
           >
             <Text style={[styles.chipText, { color: on ? "#fff" : p.inkSoft }]}>{o.label}</Text>
           </Pressable>
@@ -367,7 +368,7 @@ export function Chips({ options, value, onChange }: { options: { value: string; 
 const styles = StyleSheet.create({
   fold: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", borderRadius: 18, paddingHorizontal: 16, paddingVertical: 12 },
   foldTitle: { fontFamily: FONT.bodyBold, fontSize: 14 },
-  foldMeta: { fontFamily: FONT.bodySemi, fontSize: 12 },
+  foldMeta: { fontFamily: FONT.bodySemi, fontSize: 12, marginLeft: "auto", marginRight: 12 },
   groupLabel: { fontFamily: FONT.bodySemi, fontSize: 14, marginBottom: 8 },
   field: { minWidth: 0, borderRadius: 16, paddingHorizontal: 14, paddingVertical: 10, fontFamily: FONT.bodySemi, fontSize: 16 },
   nudge: { width: 40, height: 40, borderRadius: 20, alignItems: "center", justifyContent: "center" },

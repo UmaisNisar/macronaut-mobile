@@ -4,6 +4,7 @@ import type { BottomTabBarProps } from "expo-router/js-tabs";
 import Animated, { Easing, useAnimatedStyle, useSharedValue, withTiming } from "react-native-reanimated";
 
 import { kf, useLoop, useStill } from "@/lib/motion";
+import { tap } from "@/lib/haptics";
 import { FONT, useTheme, type Palette } from "@/lib/theme";
 
 /**
@@ -64,6 +65,7 @@ export function Dock({ state, navigation, insets }: BottomTabBarProps) {
                 accessibilityState={{ selected: active }}
                 accessibilityLabel={tab.label}
                 onPress={() => {
+                  if (!active) tap();
                   const event = navigation.emit({ type: "tabPress", target: route.key, canPreventDefault: true });
                   if (!active && !event.defaultPrevented) navigation.navigate(route.name, route.params);
                 }}

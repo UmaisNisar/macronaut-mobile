@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { Modal, Platform, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { KeyboardAvoidingView, Modal, Platform, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { CameraView, useCameraPermissions } from "expo-camera";
 
 import { PrimaryButton, Sticker } from "@/components/kit";
@@ -75,10 +75,13 @@ export function BarcodeScanner({ onCode, onDone }: { onCode: (code: string) => P
       </Pressable>
 
       <Modal visible={open} transparent animationType="fade" onRequestClose={() => setOpen(false)}>
-        <View style={styles.backdrop}>
+        {/* The weigh-in's sheet: from the bottom, where a thumb is, and a tap
+            outside closes it. */}
+        <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={styles.backdrop}>
+          <Pressable style={StyleSheet.absoluteFill} onPress={() => setOpen(false)} accessibilityLabel="Close" />
           <Sticker style={styles.sheet}>
             <View style={styles.head}>
-              <Text style={[styles.title, { color: p.ink }]}>Scan a barcode</Text>
+              <Text style={[styles.title, { color: p.ink }]}>Scan a barcode 🏷️</Text>
               <Pressable onPress={() => setOpen(false)} accessibilityRole="button" accessibilityLabel="Close scanner" hitSlop={10}>
                 <Text style={[styles.close, { color: p.inkSoft }]}>✕</Text>
               </Pressable>
@@ -140,11 +143,11 @@ export function BarcodeScanner({ onCode, onDone }: { onCode: (code: string) => P
                   }}
                   keyboardType="number-pad"
                   autoFocus
-                  placeholder="5449000214911"
-                  placeholderTextColor={mix(p.inkSoft, 60, p.inset)}
+                  placeholder="e.g. 5449000214911"
+                  placeholderTextColor={mix(p.inkSoft, 55, p.muted)}
                   accessibilityLabel="Barcode number"
                   onSubmitEditing={() => manual.length >= 6 && void look(manual)}
-                  style={[styles.field, { backgroundColor: p.inset, color: p.ink }]}
+                  style={[styles.field, { backgroundColor: p.muted, color: p.ink, fontFamily: manual ? FONT.display : FONT.body }]}
                 />
                 <View style={{ marginTop: 12 }}>
                   <PrimaryButton label="Look it up" onPress={() => void look(manual)} busy={busy} disabled={manual.length < 6} />
@@ -165,7 +168,7 @@ export function BarcodeScanner({ onCode, onDone }: { onCode: (code: string) => P
               </View>
             )}
           </Sticker>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
     </>
   );
@@ -174,10 +177,10 @@ export function BarcodeScanner({ onCode, onDone }: { onCode: (code: string) => P
 const styles = StyleSheet.create({
   open: { flex: 1, borderWidth: 2, borderRadius: RADIUS.pill, paddingHorizontal: 14, justifyContent: "center", alignItems: "center" },
   openText: { fontFamily: FONT.bodyBold, fontSize: 15 },
-  backdrop: { flex: 1, backgroundColor: "rgba(0,0,0,0.6)", alignItems: "center", justifyContent: "center", padding: 16 },
-  sheet: { width: "100%", maxWidth: 400, padding: 16 },
+  backdrop: { flex: 1, justifyContent: "flex-end", alignItems: "center", padding: 12, backgroundColor: "rgba(18, 12, 36, 0.45)" },
+  sheet: { width: "100%", maxWidth: 480, marginBottom: 12 },
   head: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 12 },
-  title: { fontFamily: FONT.bodyBold, fontSize: 16 },
+  title: { fontFamily: FONT.display, fontSize: 20 },
   close: { fontFamily: FONT.bodyBold, fontSize: 16 },
   frame: { aspectRatio: 4 / 3, width: "100%", borderRadius: 16, overflow: "hidden", backgroundColor: "#000" },
   band: { position: "absolute", left: 16, right: 16, top: "50%", height: 80, marginTop: -40, borderRadius: 12, borderWidth: 2, borderColor: "rgba(255,255,255,0.7)", pointerEvents: "none" },

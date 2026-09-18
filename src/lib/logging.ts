@@ -144,6 +144,11 @@ export function entriesFromBarcode(code: string, reading: MealReading, ctx: NewR
   return rows ? { rows, notice: null } : { error: "That barcode is not in the database yet. Try describing it instead." };
 }
 
+/** A meal put back as it was, for undo: its own id, day and time. */
+export function restoredEntry(entry: FoodEntry): Row {
+  return { ...repeatEntry(entry, { owner: entry.userId, date: entry.logDate, now: entry.createdAt, newId: () => entry.id }) };
+}
+
 /** Something eaten before, logged again: a copy, with no estimate made. */
 export function repeatEntry(source: FoodEntry, ctx: NewRowContext): Row {
   return {

@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { StyleSheet, Text, View, type TextStyle } from "react-native";
+import { Platform, StyleSheet, Text, View, type TextStyle } from "react-native";
 import {
   Easing,
   useDerivedValue,
@@ -105,9 +105,12 @@ export function EnergyJar({ calories, target, size = 240 }: { calories: number; 
   const k = size / SIZE;
   const plate = p.jarPlate;
   const op = p.jarPlateOpacity;
-  const label: TextStyle = p.dark
-    ? { textShadowColor: "rgba(8, 4, 18, 0.9)", textShadowOffset: { width: 0, height: 1 }, textShadowRadius: 3 }
-    : {};
+  // The browser build takes the CSS shorthand; phones take the three props.
+  const label: TextStyle = !p.dark
+    ? {}
+    : Platform.OS === "web"
+      ? ({ textShadow: "0px 1px 3px rgba(8, 4, 18, 0.9)" } as TextStyle)
+      : { textShadowColor: "rgba(8, 4, 18, 0.9)", textShadowOffset: { width: 0, height: 1 }, textShadowRadius: 3 };
 
   return (
     <View

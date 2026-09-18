@@ -31,8 +31,7 @@ export function ScoreDial({ score, status, size = 92 }: { score: number; status:
   }, [pct, still, end]);
 
   const k = size / 120;
-  const arc = Skia.Path.Make();
-  arc.addArc({ x: 60 - 44, y: 60 - 44, width: 88, height: 88 }, START, SWEEP);
+  const arc = Skia.PathBuilder.Make().addArc({ x: 60 - 44, y: 60 - 44, width: 88, height: 88 }, START, SWEEP).detach();
 
   return (
     <View style={{ width: size, height: size }}>

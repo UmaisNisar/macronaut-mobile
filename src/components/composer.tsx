@@ -6,6 +6,7 @@ import { Label, PrimaryButton, Sticker } from "@/components/kit";
 import { Momo } from "@/components/momo";
 import { alpha, mix } from "@/lib/color";
 import type { LogResult } from "@/lib/data/local-data";
+import { saved } from "@/lib/haptics";
 import { snapMeal } from "@/lib/photo";
 import type { FoodEntry } from "@/lib/schemas";
 import { FONT, RADIUS, useTheme } from "@/lib/theme";
@@ -41,6 +42,7 @@ export function Composer({
   onLog,
   onPhoto,
   onBarcode,
+  onUndo,
   title = "Tell me what you ate 🍜",
 }: {
   /** The website says "Add something to this day 🍜" on a past day. */
@@ -49,6 +51,8 @@ export function Composer({
   onPhoto: (imageBase64: string, note: string | undefined) => Promise<LogResult>;
   /** Scanning is offered on Today only, as on the website. */
   onBarcode?: (code: string) => Promise<LogResult>;
+  /** Take back what was just logged, from its own card. */
+  onUndo?: (entries: FoodEntry[]) => Promise<void>;
 }) {
   const p = useTheme();
   const [text, setText] = useState("");
@@ -78,6 +82,7 @@ export function Composer({
       return;
     }
     setKept(null);
+    saved();
     setFound({ entries: result.added, notice: result.notice });
   }
 
@@ -193,13 +198,27 @@ export function Composer({
         </Sticker>
       ) : null}
 
-      {found ? <FoundIt entries={found.entries} notice={found.notice} onClose={() => setFound(null)} /> : null}
+      {found ? (
+        <FoundIt
+          entries={found.entries}
+          notice={found.notice}
+          onClose={() => setFound(null)}
+          onUndo={
+            onUndo
+              ? () => {
+                  void onUndo(found.entries);
+                  setFound(null);
+                }
+              : undefined
+          }
+        />
+      ) : null}
     </View>
   );
 }
 
 /** What was just logged, as the website shows it: chips, then the two numbers. */
-function FoundIt({ entries, notice, onClose }: { entries: FoodEntry[]; notice: string | null; onClose: () => void }) {
+function FoundIt({ entries, notice, onClose, onUndo }: { entries: FoodEntry[]; notice: string | null; onClose: () => void; onUndo?: () => void }) {
   const p = useTheme();
   const kcal = entries.reduce((a, e) => a + e.calories, 0);
   const protein = entries.reduce((a, e) => a + e.protein, 0);
@@ -207,9 +226,16 @@ function FoundIt({ entries, notice, onClose }: { entries: FoodEntry[]; notice: s
     <Sticker tint="mint" style={{ padding: 16 }} inset={false}>
       <View style={styles.foundHead}>
         <Label>Found it 🎉</Label>
-        <Pressable onPress={onClose} accessibilityRole="button" accessibilityLabel="Dismiss" hitSlop={10}>
-          <Text style={[styles.close, { color: p.inkSoft }]}>✕</Text>
-        </Pressable>
+        <View style={styles.foundActions}>
+          {onUndo ? (
+            <Pressable onPress={onUndo} accessibilityRole="button" hitSlop={10}>
+              <Text style={[styles.undo, { color: p.violet }]}>Undo</Text>
+            </Pressable>
+          ) : null}
+          <Pressable onPress={onClose} accessibilityRole="button" accessibilityLabel="Dismiss" hitSlop={10}>
+            <Text style={[styles.close, { color: p.inkSoft }]}>✕</Text>
+          </Pressable>
+        </View>
       </View>
       <View style={styles.chips}>
         {entries.map((e) => (
@@ -251,6 +277,8 @@ const styles = StyleSheet.create({
   notice: { fontFamily: FONT.body, fontSize: 12, marginTop: 12 },
   foundHead: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 12 },
   close: { fontFamily: FONT.bodyBold, fontSize: 14 },
+  foundActions: { flexDirection: "row", alignItems: "center", gap: 16 },
+  undo: { fontFamily: FONT.bodyBold, fontSize: 14 },
   chips: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
   chip: {
     flexDirection: "row",

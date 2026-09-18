@@ -70,7 +70,7 @@ export function WeightChart({ points, targetKg, units }: { points: { iso: Iso; k
 
   return (
     <View
-      style={{ height: H * k || 1 }}
+      style={{ height: H * k + (targetInView ? 0 : 20) || 1 }}
       onLayout={(e) => setWidth(e.nativeEvent.layout.width)}
       accessible
       accessibilityRole="image"
@@ -128,20 +128,22 @@ export function WeightChart({ points, targetKg, units }: { points: { iso: Iso; k
             </Group>
           </Canvas>
 
-          {grid.map((v, i) => (
-            <Text key={i} style={[styles.axis, { color: p.inkSoft, top: yOf(v) * k - 7, right: width - (PAD.left - 6) * k }]}>
-              {v.toFixed(1)}
-            </Text>
-          ))}
+          {/* The bottom line's number would sit on the dates, so it goes unsaid. */}
+          {grid
+            .filter((v) => yOf(v) < H - PAD.bottom - 10)
+            .map((v, i) => (
+              <Text key={i} style={[styles.axis, { color: p.inkSoft, top: yOf(v) * k - 7, right: width - (PAD.left - 6) * k }]}>
+                {v.toFixed(1)}
+              </Text>
+            ))}
           {showTarget ? (
             <Text style={[styles.target, { color: p.mint, top: (targetY - 8) * k - 12, right: PAD.right * k }]}>
               TARGET {formatWeight(targetKg, units)}
             </Text>
           ) : null}
+          {/* Under the chart, not over the line it would otherwise cross. */}
           {!targetInView ? (
-            <Text style={[styles.target, { color: p.mint, top: (H - PAD.bottom - 6) * k - 12, right: PAD.right * k }]}>
-              ↓ TARGET {formatWeight(targetKg, units)} — BELOW THIS VIEW
-            </Text>
+            <Text style={[styles.target, { color: p.mint, top: H * k + 4, right: PAD.right * k }]}>↓ TARGET {formatWeight(targetKg, units)} — BELOW THIS VIEW</Text>
           ) : null}
           {labels.map((pt, i, arr) => {
             const x = xOf(pt.iso) * k;

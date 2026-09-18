@@ -1,4 +1,5 @@
-import { useState, type ReactNode, type RefObject } from "react";
+import { useRef, useState, type ReactNode, type RefObject } from "react";
+import { useScrollToTop } from "expo-router";
 import { RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
@@ -26,13 +27,20 @@ export function Screen({
   const p = useTheme();
   const { status, syncedAt, sync } = useLocalData();
   const [refreshing, setRefreshing] = useState(false);
+  // Tapping the tab you are already on goes back to the top, as the
+  // website's dock does.
+  const own = useRef<ScrollView>(null);
+  const ref = scrollRef ?? own;
+  useScrollToTop(ref);
 
   return (
     <SafeAreaView style={styles.screen} edges={["top", "left", "right"]}>
       <ScrollView
-        ref={scrollRef}
+        ref={ref}
         contentContainerStyle={styles.content}
         keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
+        automaticallyAdjustKeyboardInsets
         refreshControl={
           <RefreshControl
             refreshing={refreshing}

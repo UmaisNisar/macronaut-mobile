@@ -120,17 +120,22 @@ function FoodSticker({
         <Text style={{ fontSize: 20 }}>{entry.emoji}</Text>
       </View>
       <View style={{ flex: 1, minWidth: 0 }}>
-        <View style={styles.titleRow}>
-          <Text style={[styles.foodName, { color: p.ink }]}>{entry.name}</Text>
-          <Text style={[styles.quantity, { color: p.inkSoft }]}>{entry.quantity}</Text>
-          <View style={[styles.dot, { backgroundColor: confidenceDot(p, entry.confidence) }]} />
+        {/* One line of text, so the confidence dot wraps with the words
+            instead of dropping onto a line of its own. */}
+        <Text style={[styles.foodName, { color: p.ink }]}>
+          {entry.name}
+          <Text style={[styles.quantity, { color: p.inkSoft }]}>{`  ${entry.quantity}`}</Text>
+          <Text
+            style={[styles.dotText, { color: confidenceDot(p, entry.confidence) }]}
+            accessibilityLabel={`${entry.confidence} confidence`}
+          >{"  ●"}</Text>
+        </Text>
+        <View style={styles.chips}>
           {entry.source === "estimator" ? (
             <View style={[styles.guess, { backgroundColor: p.sunSoft }]}>
               <Text style={[styles.guessText, { color: p.sunText }]}>GUESS</Text>
             </View>
           ) : null}
-        </View>
-        <View style={styles.chips}>
           <Chip label="P" value={entry.protein} color={p.mint} />
           <Chip label="C" value={entry.carbs} color={p.sky} />
           <Chip label="F" value={entry.fat} color={p.sun} />
@@ -190,10 +195,9 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
   },
   foodEmoji: { width: 44, height: 44, borderRadius: 16, alignItems: "center", justifyContent: "center" },
-  titleRow: { flexDirection: "row", flexWrap: "wrap", alignItems: "baseline", columnGap: 8 },
-  foodName: { fontFamily: FONT.bodyBold, fontSize: 14 },
+  foodName: { fontFamily: FONT.bodyBold, fontSize: 14, lineHeight: 19 },
   quantity: { fontFamily: FONT.body, fontSize: 12 },
-  dot: { width: 6, height: 6, borderRadius: 3, alignSelf: "center" },
+  dotText: { fontSize: 8 },
   guess: { borderRadius: 999, paddingHorizontal: 6, paddingVertical: 2, alignSelf: "center" },
   guessText: { fontFamily: FONT.bodyBold, fontSize: 9 },
   chips: { flexDirection: "row", flexWrap: "wrap", gap: 4, marginTop: 4 },

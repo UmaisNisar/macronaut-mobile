@@ -75,12 +75,16 @@ export function isPermanent(status: number): boolean {
 
 /**
  * How long to wait before trying again after the `attempt`-th failure in a
- * row: 5s, 15s, 45s, then every two minutes. A dropped request on a train
+ * row: 1.5s, 5s, 15s, 45s, then every two minutes. A dropped request on a train
  * should not leave the phone saying "offline" until the app is reopened, and
  * a phone with no signal at all should not spend its battery asking.
  */
 export function retryDelayMs(attempt: number): number {
-  return Math.min(120_000, 5_000 * 3 ** Math.max(0, attempt - 1));
+  // The first retry is quick: most first failures are a blip — a token a
+  // moment too new for the database, a request cut by switching networks —
+  // and a brand-new sign-in should not sit on "can't reach" for seconds.
+  if (attempt <= 1) return 1_500;
+  return Math.min(120_000, 5_000 * 3 ** Math.max(0, attempt - 2));
 }
 
 export function syncWindow(today: Iso): Window {

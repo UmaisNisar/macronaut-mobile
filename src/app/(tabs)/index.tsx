@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { Redirect } from "expo-router";
+import { useRef, useState } from "react";
+import { Redirect, useScrollToTop } from "expo-router";
 import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
@@ -24,6 +24,7 @@ import { MealTimeline } from "@/components/meal-timeline";
 import { Momo } from "@/components/momo";
 import { ScoreDial } from "@/components/score-dial";
 import { WeekBudgetCard } from "@/components/week-budget";
+import { useUndo } from "@/components/undo";
 import { useAuth } from "@/lib/auth";
 import { useLocal, useLocalData, type Badge, type LogResult } from "@/lib/data/local-data";
 import { longDayLabel, todayIso } from "@/lib/date";
@@ -51,6 +52,8 @@ export default function Today() {
   const { status, syncedAt, sync } = useLocalData();
   const { value: data, error } = useLocal((db) => loadToday(db, todayIso()));
   const [refreshing, setRefreshing] = useState(false);
+  const scroller = useRef<ScrollView>(null);
+  useScrollToTop(scroller);
 
   if (authLoading) return <SafeAreaView style={styles.screen} />;
   if (!session) return <Redirect href="/sign-in" />;
@@ -79,7 +82,11 @@ export default function Today() {
   return (
     <SafeAreaView style={styles.screen} edges={["top", "left", "right"]}>
       <ScrollView
+        ref={scroller}
         contentContainerStyle={styles.content}
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
+        automaticallyAdjustKeyboardInsets
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={p.violet} />}
       >
         <View style={styles.header}>
@@ -115,7 +122,8 @@ export default function Today() {
 
 function Day({ data }: { data: TodayScreen }) {
   const p = useTheme();
-  const { status, logText, logPhoto, logBarcode, logAgain, askCoach, remove, discardRefused } = useLocalData();
+  const { status, logText, logPhoto, logBarcode, logAgain, askCoach, undoLog, discardRefused } = useLocalData();
+  const undo = useUndo();
   const today = todayIso();
   const [unlocked, setUnlocked] = useState<Badge[]>([]);
   const celebrate = (badges: Badge[]) => {
@@ -176,18 +184,23 @@ function Day({ data }: { data: TodayScreen }) {
 
       {unlocked.length ? <Unlocked badges={unlocked} onClose={() => setUnlocked([])} /> : null}
 
-      <View>
+      <View style={{ gap: 12 }}>
         <LogAgain
           foods={data.frequent}
           onRepeat={(food) => {
             const source = data.recent.get(food.entryId);
-            if (source) void logAgain(source, today).then(celebrate);
+            if (source)
+              void logAgain(source, today).then(({ added, unlocked }) => {
+                celebrate(unlocked);
+                undo.logged(added, "Logged again:");
+              });
           }}
         />
         <Composer
           onLog={(text) => withBadges(logText(text, today))}
           onPhoto={(image, note) => withBadges(logPhoto(image, note, today))}
           onBarcode={(code) => withBadges(logBarcode(code, today))}
+          onUndo={undoLog}
         />
       </View>
 
@@ -211,7 +224,7 @@ function Day({ data }: { data: TodayScreen }) {
         />
         <MealTimeline
           entries={entries}
-          onRemove={(entry) => void remove(entry)}
+          onRemove={undo.removeMeal}
           state={{ unsynced: data.outbox.unsynced, refused: data.outbox.refused, offline: status === "offline" }}
         />
       </Sticker>

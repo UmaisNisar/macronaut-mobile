@@ -341,7 +341,7 @@ describe("pull", () => {
   });
 
   it("backs off after failures, and settles at two minutes", () => {
-    expect([1, 2, 3, 4, 5, 9].map(retryDelayMs)).toEqual([5_000, 15_000, 45_000, 120_000, 120_000, 120_000]);
+    expect([1, 2, 3, 4, 5, 9].map(retryDelayMs)).toEqual([1_500, 5_000, 15_000, 45_000, 120_000, 120_000]);
   });
 
   it("changes nothing when the network fails", async () => {

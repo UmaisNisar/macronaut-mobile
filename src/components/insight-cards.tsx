@@ -59,12 +59,14 @@ export function SugarSources({
             <Text style={{ fontSize: 20 }}>{source.emoji}</Text>
             <View style={{ flex: 1, minWidth: 0 }}>
               <View style={styles.sourceTop}>
-                <Text numberOfLines={1} style={[styles.name, { color: p.ink }]}>
+                <Text numberOfLines={1} style={[styles.name, { color: p.ink, flex: 1 }]}>
                   {source.name}
                 </Text>
-                <Text style={[styles.grams, { color: p.ink }]}>{source.sugar} g</Text>
+                <Text numberOfLines={1} style={[styles.grams, { color: p.ink, flexShrink: 0 }]}>
+                  {source.sugar} g
+                </Text>
               </View>
-              <View style={[styles.bar, { backgroundColor: p.inset }]}>
+              <View style={[styles.bar, { backgroundColor: p.muted }]}>
                 <View style={{ height: "100%", borderRadius: 999, width: `${Math.max(4, Math.round(source.share * 100))}%`, backgroundColor: p.berry }} />
               </View>
               <Text style={[styles.share, { color: p.inkSoft }]}>

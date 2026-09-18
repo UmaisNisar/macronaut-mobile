@@ -6,6 +6,7 @@ import { CalendarGrid } from "@/components/calendar-grid";
 import { CoachPanel } from "@/components/coach-panel";
 import { Composer } from "@/components/composer";
 import { FoodSearch } from "@/components/food-search";
+import { useUndo } from "@/components/undo";
 import { Label, Magnet, Pill, StatusBadge, Squiggle, Sticker, StickerHeading } from "@/components/kit";
 import { MacroMeters } from "@/components/macro-meters";
 import { MealTimeline } from "@/components/meal-timeline";
@@ -121,7 +122,8 @@ function Jump({ label, emoji, active, onPress }: { label: string; emoji: string;
 
 function Day({ data, loading, unreachable }: { data: JournalScreen; loading: boolean; unreachable: boolean }) {
   const p = useTheme();
-  const { status, logText, logPhoto, remove, askCoach } = useLocalData();
+  const { status, logText, logPhoto, askCoach, undoLog } = useLocalData();
+  const undo = useUndo();
   const { day, selected, today, targets, entries } = data;
   const isToday = selected === today;
   const overUnder = Math.round(day.totals.calories - targets.calories);
@@ -237,7 +239,7 @@ function Day({ data, loading, unreachable }: { data: JournalScreen; loading: boo
           />
           <MealTimeline
             entries={entries}
-            onRemove={(entry) => void remove(entry)}
+            onRemove={undo.removeMeal}
             state={{ unsynced: data.outbox.unsynced, refused: data.outbox.refused, offline: status === "offline" }}
           />
         </Sticker>
@@ -249,6 +251,7 @@ function Day({ data, loading, unreachable }: { data: JournalScreen; loading: boo
           title="Add something to this day 🍜"
           onLog={(text) => logText(text, selected)}
           onPhoto={(image, note) => logPhoto(image, note, selected)}
+          onUndo={undoLog}
         />
       )}
     </>

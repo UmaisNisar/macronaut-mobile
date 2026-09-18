@@ -1,6 +1,6 @@
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
-import { Label } from "@/components/kit";
+import { Label, Chevron } from "@/components/kit";
 import { mix } from "@/lib/color";
 import { addMonths, isSameMonth, monthLabel, WEEKDAY_INITIALS, type Iso } from "@/lib/date";
 import { STATUS_META } from "@/lib/nutrition";
@@ -43,7 +43,7 @@ export function CalendarGrid({
       hitSlop={6}
       style={({ pressed }) => [styles.arrow, { backgroundColor: p.muted, transform: [{ scale: pressed ? 0.9 : 1 }] }]}
     >
-      <Text style={[styles.arrowText, { color: p.inkSoft }]}>{glyph}</Text>
+      <Chevron direction={glyph === "‹" ? "left" : "right"} color={p.violet} size={11} />
     </Pressable>
   );
 

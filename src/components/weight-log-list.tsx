@@ -1,8 +1,8 @@
 import { useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
-import { EmptyNest, Label } from "@/components/kit";
-import { relativeDayLabel, shortDayLabel, type Iso } from "@/lib/date";
+import { Chevron, EmptyNest, Label } from "@/components/kit";
+import { diffDays, relativeDayLabel, shortDayLabel, type Iso } from "@/lib/date";
 import { formatWeight, round } from "@/lib/nutrition";
 import type { UnitSystem, WeightLog } from "@/lib/schemas";
 import { FONT, useTheme } from "@/lib/theme";
@@ -24,7 +24,7 @@ export function WeightLogList({
   today: Iso;
   /** Dates whose reading is still on its way to the server. */
   unsynced: Set<string>;
-  onRemove: (date: Iso) => void;
+  onRemove: (log: WeightLog) => void;
 }) {
   if (!logs.length) {
     return (
@@ -59,7 +59,7 @@ function Row({
   units: UnitSystem;
   today: Iso;
   waiting: boolean;
-  onRemove: (date: Iso) => void;
+  onRemove: (log: WeightLog) => void;
 }) {
   const p = useTheme();
   const [open, setOpen] = useState(false);
@@ -77,7 +77,7 @@ function Row({
         <View style={{ flex: 1, minWidth: 0 }}>
           <Text style={[styles.kg, { color: p.ink }]}>{formatWeight(log.weightKg, units)}</Text>
           <Label style={{ fontSize: 9, marginTop: 4 }}>
-            {shortDayLabel(log.loggedOn)} · {relativeDayLabel(log.loggedOn, today)}
+            {dayLabel(log.loggedOn, today)}
             {waiting ? " · ⏳ on this phone" : ""}
           </Label>
         </View>
@@ -99,11 +99,11 @@ function Row({
             hitSlop={6}
             style={styles.button}
           >
-            <Text style={[styles.glyph, { color: p.inkSoft, transform: [{ rotate: open ? "180deg" : "0deg" }] }]}>⌄</Text>
+            <Chevron direction={open ? "up" : "down"} color={p.inkSoft} size={8} />
           </Pressable>
         ) : null}
         <Pressable
-          onPress={() => onRemove(log.loggedOn)}
+          onPress={() => onRemove(log)}
           accessibilityRole="button"
           accessibilityLabel={`Delete reading from ${log.loggedOn}`}
           hitSlop={6}
@@ -125,6 +125,15 @@ function Row({
       ) : null}
     </View>
   );
+}
+
+/**
+ * "Yesterday · Thu, Sep 17" for the last week, where the weekday alone is
+ * not enough; just "Fri, Sep 11" after that, which already says it all.
+ */
+function dayLabel(date: Iso, today: Iso): string {
+  const relative = relativeDayLabel(date, today);
+  return diffDays(date, today) < 7 ? `${relative} · ${shortDayLabel(date)}` : relative;
 }
 
 const styles = StyleSheet.create({

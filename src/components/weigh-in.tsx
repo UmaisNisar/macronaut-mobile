@@ -111,7 +111,7 @@ export function WeighIn({
                   <Label>Today you are…</Label>
                   <View style={styles.stepper}>
                     <Nudge label="−" onPress={() => nudge(-step)} />
-                    <View style={[styles.field, { backgroundColor: p.inset }]}>
+                    <View style={[styles.field, { backgroundColor: p.muted }]}>
                       <TextInput
                         value={value}
                         onChangeText={setValue}
@@ -141,7 +141,7 @@ export function WeighIn({
                 placeholder="after gym, salty dinner…"
                 placeholderTextColor={mix(p.inkSoft, 60, p.inset)}
                 accessibilityLabel="Note"
-                style={[styles.note, { backgroundColor: p.inset, color: p.ink }]}
+                style={[styles.note, { backgroundColor: p.muted, color: p.ink }]}
               />
 
               {problem ? <Text style={[styles.problem, { color: p.peachText }]}>{problem}</Text> : null}

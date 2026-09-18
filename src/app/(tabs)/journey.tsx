@@ -12,6 +12,7 @@ import { WeightLogList } from "@/components/weight-log-list";
 import { mix } from "@/lib/color";
 import { useLocal, useLocalData } from "@/lib/data/local-data";
 import { todayIso } from "@/lib/date";
+import { useUndo } from "@/components/undo";
 import { loadJourney, PERIODS, RANGES, type JourneyScreen } from "@/lib/journey";
 import { formatWeight, formatWeightDelta, round } from "@/lib/nutrition";
 import { FONT, useTheme } from "@/lib/theme";
@@ -72,12 +73,10 @@ function Chips<T extends { key: string; label: string }>({
   items,
   active,
   onPick,
-  muted,
 }: {
   items: readonly T[];
   active: T;
   onPick: (item: T) => void;
-  muted?: boolean;
 }) {
   const p = useTheme();
   return (
@@ -90,7 +89,7 @@ function Chips<T extends { key: string; label: string }>({
             onPress={() => onPick(item)}
             accessibilityRole="button"
             accessibilityState={{ selected: on }}
-            style={[styles.chip, { backgroundColor: on ? p.violetSolid : muted ? p.muted : p.inset }]}
+            style={[styles.chip, { backgroundColor: on ? p.violetSolid : p.muted }]}
           >
             <Text style={[styles.chipText, { color: on ? "#fff" : p.inkSoft }]}>{item.label}</Text>
           </Pressable>
@@ -114,7 +113,7 @@ function Body({
   onRange: (r: (typeof RANGES)[number]) => void;
 }) {
   const p = useTheme();
-  const { removeWeight } = useLocalData();
+  const undo = useUndo();
   const { journey, profile, stats } = data;
   const units = profile.units;
 
@@ -145,7 +144,7 @@ function Body({
 
       <Sticker>
         <StickerHeading emoji="📈" title="The line" hint="Wobbles are normal. Watch the direction." />
-        <Chips items={RANGES} active={range} onPick={onRange} muted />
+        <Chips items={RANGES} active={range} onPick={onRange} />
         <View style={{ height: 12 }} />
         <WeightChart points={data.chart} targetKg={profile.targetWeightKg} units={units} />
       </Sticker>
@@ -211,7 +210,7 @@ function Body({
           units={units}
           today={data.today}
           unsynced={data.outbox.weighIns}
-          onRemove={(date) => void removeWeight(date)}
+          onRemove={undo.removeWeighIn}
         />
       </Sticker>
     </>

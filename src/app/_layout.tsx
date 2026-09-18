@@ -19,6 +19,7 @@ import {
 } from "@expo-google-fonts/nunito";
 
 import { CandyBackground } from "@/components/candy-background";
+import { ToastProvider } from "@/components/toast";
 import { AuthProvider } from "@/lib/auth";
 import { installErrorReporter, reportError } from "@/lib/error-report";
 import { LocalDataProvider } from "@/lib/data/local-data";
@@ -69,7 +70,9 @@ export default function RootLayout() {
           <View style={{ flex: 1, backgroundColor: p.background }}>
             <CandyBackground />
             <StatusBar style={p.dark ? "light" : "dark"} />
-            <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: "transparent" } }} />
+            <ToastProvider>
+              <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: "transparent" } }} />
+            </ToastProvider>
           </View>
         </ThemeProvider>
       </LocalDataProvider>

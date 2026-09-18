@@ -3,6 +3,7 @@ import { ActivityIndicator, Platform, Pressable, StyleSheet, Text, View, type Te
 import { Canvas, Path } from "@shopify/react-native-skia";
 
 import { mix } from "@/lib/color";
+import { tap } from "@/lib/haptics";
 import { svgPath } from "@/lib/skia";
 import { STATUS_META } from "@/lib/nutrition";
 import type { DayStatus } from "@/lib/schemas";
@@ -132,9 +133,13 @@ export function PrimaryButton({
 }) {
   return (
     <Pressable
-      onPress={onPress}
+      onPress={() => {
+        tap();
+        onPress();
+      }}
       disabled={busy || disabled}
       accessibilityRole="button"
+      accessibilityState={{ disabled: busy || disabled, busy }}
       style={({ pressed }) => [
         styles.primary,
         {
@@ -232,17 +237,38 @@ export function Magnet({
   );
 }
 
+/**
+ * A chevron, drawn rather than typed: the text glyphs (⌄ › ‹) come out as a
+ * stray "v" or a speck in the display font, and differ by platform.
+ */
+export function Chevron({ direction, color, size = 10 }: { direction: "up" | "down" | "left" | "right"; color: string; size?: number }) {
+  const rotate = { down: "45deg", up: "-135deg", left: "135deg", right: "-45deg" }[direction];
+  return (
+    <View
+      style={{
+        width: size,
+        height: size,
+        borderRightWidth: 2.5,
+        borderBottomWidth: 2.5,
+        borderColor: color,
+        borderRadius: 1.5,
+        transform: [{ translateY: direction === "down" ? -size / 4 : direction === "up" ? size / 4 : 0 }, { translateX: direction === "right" ? -size / 4 : direction === "left" ? size / 4 : 0 }, { rotate }],
+      }}
+    />
+  );
+}
+
 /** A small outlined pill button, for secondary actions on a card. */
-export function SmallButton({ label, onPress, disabled }: { label: string; onPress: () => void; disabled?: boolean }) {
+export function SmallButton({ label, onPress, disabled, danger }: { label: string; onPress: () => void; disabled?: boolean; danger?: boolean }) {
   const p = useTheme();
   return (
     <Pressable
       onPress={onPress}
       disabled={disabled}
       accessibilityRole="button"
-      style={({ pressed }) => [styles.smallButton, { borderColor: mix(p.violet, 30, p.inset), backgroundColor: pressed ? p.muted : p.inset, opacity: disabled ? 0.5 : 1 }]}
+      style={({ pressed }) => [styles.smallButton, { borderColor: danger ? mix(p.destructive, 45, p.inset) : mix(p.violet, 30, p.inset), backgroundColor: pressed ? p.muted : p.inset, opacity: disabled ? 0.5 : 1 }]}
     >
-      <Text style={[styles.smallButtonText, { color: p.ink }]}>{label}</Text>
+      <Text style={[styles.smallButtonText, { color: danger ? p.destructive : p.ink }]}>{label}</Text>
     </Pressable>
   );
 }

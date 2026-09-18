@@ -209,7 +209,7 @@ export function Recap({
             />
           </View>
           <Pressable onPress={() => setStage("done")} accessibilityRole="button">
-            <Label>or just show me the summary</Label>
+            <Label style={{ color: p.violet, textDecorationLine: "underline" }}>or just show me the summary</Label>
           </Pressable>
         </View>
       </Sticker>

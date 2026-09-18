@@ -43,7 +43,7 @@ import { dailyTemplate, reportTemplate, weightTemplate, type DailyCoachContext, 
 import { weightCoachContext } from "@/lib/coach";
 import type { AiWeightNote } from "@/lib/schemas";
 import { addDays } from "@/lib/date";
-import { entriesFromBarcode, entriesFromPhoto, entriesFromReading, repeatEntry, type Logged, type MealReading } from "@/lib/logging";
+import { entriesFromBarcode, entriesFromPhoto, entriesFromReading, repeatEntry, restoredEntry, type Logged, type MealReading } from "@/lib/logging";
 import { askToNotify, bookReminders, canNotify, notificationsSupported } from "@/lib/notify";
 import { reminderMessage, reminderTimes } from "@/lib/reminders";
 import { dismissFailedPhotos, drainPhotos, queuePhoto, readPhotoQueue } from "@/lib/photo-queue";
@@ -112,7 +112,7 @@ type LocalData = {
   dismissPhotos: () => Promise<void>;
   /** True while queued photos are being read. */
   readingPhotos: boolean;
-  logAgain: (entry: FoodEntry, date: string) => Promise<Badge[]>;
+  logAgain: (entry: FoodEntry, date: string) => Promise<{ added: FoodEntry[]; unlocked: Badge[] }>;
   /**
    * Write today's coach note and keep it on the day. Null when there is a
    * note (or the template, if the model had nothing); a message when the
@@ -120,6 +120,10 @@ type LocalData = {
    */
   askCoach: (context: DailyCoachContext, signature: string, date: string) => Promise<string | null>;
   remove: (entry: FoodEntry) => Promise<void>;
+  /** Put back a meal just removed — the undo on "Bye bye". */
+  restore: (entry: FoodEntry) => Promise<void>;
+  /** Take back meals just logged — the website's undoLogAction. */
+  undoLog: (entries: FoodEntry[]) => Promise<void>;
   /** Drop the writes the server refused, and the meals they carried. */
   discardRefused: () => Promise<void>;
   /**
@@ -419,13 +423,14 @@ export function LocalDataProvider({ children }: { children: ReactNode }) {
   }, [ready]);
 
   const logAgain = useCallback(
-    async (entry: FoodEntry, date: string): Promise<Badge[]> => {
-      if (!ready || !userId) return [];
+    async (entry: FoodEntry, date: string): Promise<{ added: FoodEntry[]; unlocked: Badge[] }> => {
+      if (!ready || !userId) return { added: [], unlocked: [] };
       const now = new Date().toISOString();
-      await logFoods(ready, [repeatEntry(entry, { owner: userId, date, now, newId: randomUUID })], now);
+      const row = repeatEntry(entry, { owner: userId, date, now, newId: randomUUID });
+      await logFoods(ready, [row], now);
       const unlocked = await refreshBadges();
       afterWrite();
-      return unlocked;
+      return { added: [toFood(row)], unlocked };
     },
     [ready, userId, afterWrite, refreshBadges],
   );
@@ -450,6 +455,25 @@ export function LocalDataProvider({ children }: { children: ReactNode }) {
     async (entry: FoodEntry) => {
       if (!ready) return;
       await deleteFood(ready, entry.id, entry.logDate, new Date().toISOString());
+      afterWrite();
+    },
+    [ready, afterWrite],
+  );
+
+  const restore = useCallback(
+    async (entry: FoodEntry) => {
+      if (!ready) return;
+      await logFoods(ready, [restoredEntry(entry)], new Date().toISOString());
+      afterWrite();
+    },
+    [ready, afterWrite],
+  );
+
+  const undoLog = useCallback(
+    async (entries: FoodEntry[]) => {
+      if (!ready) return;
+      const at = new Date().toISOString();
+      for (const entry of entries) await deleteFood(ready, entry.id, entry.logDate, at);
       afterWrite();
     },
     [ready, afterWrite],
@@ -683,6 +707,8 @@ export function LocalDataProvider({ children }: { children: ReactNode }) {
     logAgain,
     askCoach,
     remove,
+    restore,
+    undoLog,
     discardRefused,
     openMonth,
     searchMeals,

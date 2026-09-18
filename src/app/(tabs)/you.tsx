@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { KeyForm } from "@/components/key-form";
-import { Label, SmallButton, Squiggle, Sticker, StickerHeading } from "@/components/kit";
+import { Chevron, Label, SmallButton, Squiggle, Sticker, StickerHeading } from "@/components/kit";
 import { Momo } from "@/components/momo";
 import { PlanEditor } from "@/components/plan-editor";
 import { Screen } from "@/components/screen";
@@ -40,9 +40,16 @@ export default function You() {
     <Screen label="Your bits and pieces" title={`${profile.displayName || "You"} 🌸`}>
       <View style={styles.header}>
         <Momo mood="idle" size={64} />
-        <Text style={[styles.meta, { color: p.inkSoft }]}>
-          {formatHeight(profile.heightCm, profile.units)} · {profile.age} years{profile.email ? ` · ${profile.email}` : ""}
-        </Text>
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <Text style={[styles.meta, { color: p.inkSoft }]}>
+            {formatHeight(profile.heightCm, profile.units)} · {profile.age} years
+          </Text>
+          {profile.email ? (
+            <Text numberOfLines={1} ellipsizeMode="middle" style={[styles.meta, { color: p.inkSoft, fontSize: 13 }]}>
+              {profile.email}
+            </Text>
+          ) : null}
+        </View>
       </View>
 
       <Sticker tint="violet">
@@ -254,7 +261,7 @@ function Hiccups() {
         <Text style={[styles.keyTitle, { color: p.ink }]}>
           Recent hiccups <Text style={[styles.count, { color: p.inkSoft }]}> {errors.length} </Text>
         </Text>
-        <Text style={{ color: p.inkSoft }}>{open ? "⌃" : "⌄"}</Text>
+        <Chevron direction={open ? "up" : "down"} color={p.inkSoft} size={8} />
       </Pressable>
       {open ? (
         <View style={{ gap: 6, marginTop: 8 }}>
@@ -354,6 +361,7 @@ function DataCard() {
           }
         />
         <SmallButton
+          danger
           label="Delete my account"
           disabled={pending || status === "offline"}
           onPress={() =>
@@ -370,7 +378,7 @@ function DataCard() {
 
 const styles = StyleSheet.create({
   header: { flexDirection: "row", alignItems: "center", gap: 12, marginTop: -8 },
-  meta: { flex: 1, fontFamily: FONT.bodySemi, fontSize: 14 },
+  meta: { fontFamily: FONT.bodySemi, fontSize: 14 },
   body: { fontFamily: FONT.bodySemi, fontSize: 14, lineHeight: 21 },
   plan: { flexDirection: "row", alignItems: "center", gap: 12, borderRadius: 24, paddingHorizontal: 16, paddingVertical: 12 },
   planValue: { fontFamily: FONT.display, fontSize: 14 },

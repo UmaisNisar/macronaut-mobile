@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Redirect } from "expo-router";
 import {
   ActivityIndicator,
@@ -35,6 +35,7 @@ export default function SignIn() {
   const [mode, setMode] = useState<Mode>("signin");
   const [google, setGoogle] = useState(false);
   const [sent, setSent] = useState(false);
+  const passwordRef = useRef<TextInput>(null);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -145,7 +146,11 @@ export default function SignIn() {
               autoCorrect={false}
               keyboardType="email-address"
               textContentType="emailAddress"
+              autoComplete="email"
               accessibilityLabel="Email"
+              returnKeyType="next"
+              submitBehavior="submit"
+              onSubmitEditing={() => passwordRef.current?.focus()}
             />
             <TextInput
               style={field}
@@ -153,7 +158,12 @@ export default function SignIn() {
               onChangeText={setPassword}
               placeholder={mode === "signin" ? "Password" : "At least 8 characters"}
               placeholderTextColor={p.inkSoft}
+              ref={passwordRef}
               secureTextEntry
+              returnKeyType="go"
+              onSubmitEditing={() => {
+                if (!disabled) void submit();
+              }}
               textContentType={mode === "signin" ? "password" : "newPassword"}
               autoComplete={mode === "signin" ? "current-password" : "new-password"}
               accessibilityLabel="Password"
