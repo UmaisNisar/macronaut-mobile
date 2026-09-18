@@ -8,7 +8,8 @@ import { RemoteError, type Remote } from "@/lib/data/sync";
  * server rejecting a row.
  */
 export function fakeServer(seed: {
-  profile: Row;
+  /** Null for an account that has not been set up. */
+  profile: Row | null;
   goals: Row[];
   food?: Row[];
   daily?: Row[];
@@ -16,6 +17,7 @@ export function fakeServer(seed: {
   weights?: Row[];
 }) {
   const profile: Row = { ...seed.profile };
+  let hasProfile = seed.profile !== null;
   const goals = new Map<string, Row>(seed.goals.map((g) => [g.effective_from, g]));
   const weights = new Map<string, Row>((seed.weights ?? []).map((w) => [w.logged_on, w]));
   const reports = new Map<string, Row>();
@@ -55,7 +57,7 @@ export function fakeServer(seed: {
   const remote: Remote = {
     async profile() {
       gate("profile");
-      return { ...profile };
+      return hasProfile ? { ...profile } : null;
     },
     async goals() {
       gate("goals");
@@ -83,7 +85,14 @@ export function fakeServer(seed: {
     },
     async patchProfile(columns) {
       gate("patch profile");
-      Object.assign(profile, columns);
+      // An update: with no profile there is nothing to change.
+      if (hasProfile) Object.assign(profile, columns);
+    },
+    async saveProfile(row) {
+      gate("save profile");
+      if (!row.id) throw new RemoteError('new row violates row-level security policy for table "profiles"', true);
+      Object.assign(profile, row);
+      hasProfile = true;
     },
     async upsertGoal(row) {
       gate(`goal ${row.effective_from}`);

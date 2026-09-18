@@ -44,6 +44,8 @@ export type Remote = {
   deleteWeight(date: Iso): Promise<void>;
   setWeightCoach(date: Iso, coach: unknown): Promise<void>;
   patchProfile(columns: Row): Promise<void>;
+  /** Create or replace the profile: setting an account up. */
+  saveProfile(row: Row): Promise<void>;
   /** A plan by the day it starts; one per day, so this replaces any other. */
   upsertGoal(row: Row): Promise<void>;
   reports(): Promise<Row[]>;

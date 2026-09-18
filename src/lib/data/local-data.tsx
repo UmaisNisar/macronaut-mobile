@@ -45,7 +45,8 @@ import { addDays } from "@/lib/date";
 import { entriesFromPhoto, entriesFromReading, repeatEntry, type Logged, type MealReading } from "@/lib/logging";
 import { accountCall, readMeal, writeCoach, writeReport, writeWeightCoach, type KeyStatus } from "@/lib/data/reader";
 import { toFood } from "@/lib/data/rows";
-import type { FoodEntry } from "@/lib/schemas";
+import type { FoodEntry, OnboardingInput } from "@/lib/schemas";
+import { onboardingProblem, setUpAccount } from "@/lib/onboarding";
 import { openLocalDb } from "@/lib/db/open";
 import { todayIso } from "@/lib/date";
 import { supabase } from "@/lib/supabase/client";
@@ -129,6 +130,11 @@ type LocalData = {
   /** Start over (the data goes, the sign-in stays) or leave. Null when done, or why not. */
   resetAccount: () => Promise<string | null>;
   deleteAccount: () => Promise<string | null>;
+  /**
+   * Set a new account up — its profile, first plan and first weigh-in — and
+   * bring them onto the phone. Needs signal. Null when done, or why not.
+   */
+  setUp: (data: OnboardingInput) => Promise<string | null>;
 };
 
 const Ctx = createContext<LocalData | null>(null);
@@ -497,6 +503,37 @@ export function LocalDataProvider({ children }: { children: ReactNode }) {
     return null;
   }, []);
 
+  const setUp = useCallback(
+    async (data: OnboardingInput): Promise<string | null> => {
+      if (!ready || !userId) return NOT_READY;
+      const problem = onboardingProblem(data);
+      if (problem) return problem;
+      try {
+        await setUpAccount(remote, {
+          data,
+          owner: userId,
+          email: session?.user.email ?? null,
+          today: todayIso(),
+          now: new Date().toISOString(),
+        });
+      } catch (e) {
+        return e instanceof Error ? e.message : "Could not set your account up.";
+      }
+      // A pull that started before the profile existed would, finishing now,
+      // put the phone back to having none — so wait out any in flight, and
+      // bring the account down with one that starts after the writes.
+      for (let running = inflight.current; running; running = inflight.current) await running.run;
+      await sync();
+      if (!(await readProfile(ready))) return "Your plan is saved, but this phone could not fetch it yet. Pull to refresh in a moment.";
+      // A first weigh-in can earn a badge, as it does on the website; the
+      // write that follows carries it up.
+      if ((await refreshBadges()).length) afterWrite();
+      else setRevision((r) => r + 1);
+      return null;
+    },
+    [ready, userId, session, sync, refreshBadges, afterWrite],
+  );
+
   const removeWeight = useCallback(
     async (date: string) => {
       if (!ready) return;
@@ -536,6 +573,7 @@ export function LocalDataProvider({ children }: { children: ReactNode }) {
     removeKey,
     resetAccount,
     deleteAccount,
+    setUp,
   };
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

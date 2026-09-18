@@ -20,14 +20,21 @@ import { svgPath } from "@/lib/skia";
 import { FONT, RADIUS, useTheme } from "@/lib/theme";
 
 /**
- * Google first, as on the website — it is the one-tap path, and the one most
- * accounts were made with. Email and password below it. Sign in with Apple
- * joins these before the App Store release, which requires it.
+ * The website's AuthPanel. Google first — it is the one-tap path, and the one
+ * most accounts were made with, new ones included. Email and password below
+ * it, for signing in or making an account. Sign in with Apple joins these
+ * before the App Store release, which requires it.
+ *
+ * A new account has no profile, so the tabs send it on to onboarding.
  */
+
+type Mode = "signin" | "signup";
 export default function SignIn() {
   const p = useTheme();
-  const { session, loading, signIn, signInWithGoogle } = useAuth();
+  const { session, loading, signIn, signUp, signInWithGoogle } = useAuth();
+  const [mode, setMode] = useState<Mode>("signin");
   const [google, setGoogle] = useState(false);
+  const [sent, setSent] = useState(false);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -38,8 +45,29 @@ export default function SignIn() {
 
   async function submit() {
     setBusy(true);
-    setError(await signIn(email, password));
+    setSent(false);
+    if (mode === "signin") {
+      setError(await signIn(email, password));
+    } else {
+      const made = await signUp(email, password);
+      if ("error" in made) setError(made.error);
+      else {
+        setError(null);
+        // With a session the layout moves on by itself; without one, the
+        // email has to be confirmed first, as on the website.
+        if (made.confirm) {
+          setSent(true);
+          setMode("signin");
+          setPassword("");
+        }
+      }
+    }
     setBusy(false);
+  }
+
+  function pick(next: Mode) {
+    setMode(next);
+    setError(null);
   }
 
   async function continueWithGoogle() {
@@ -63,7 +91,7 @@ export default function SignIn() {
         </View>
         <Sticker tint="violet">
           <Label style={{ color: p.violet }}>Macronaut</Label>
-          <Text style={[styles.title, { color: p.ink }]}>Welcome back</Text>
+          <Text style={[styles.title, { color: p.ink }]}>{mode === "signin" ? "Welcome back" : "Nice to meet you"}</Text>
 
           <Pressable
             onPress={continueWithGoogle}
@@ -89,6 +117,23 @@ export default function SignIn() {
             <View style={[styles.rule, { backgroundColor: p.track }]} />
           </View>
 
+          <View style={[styles.modes, { backgroundColor: p.muted }]} accessibilityRole="tablist">
+            {(["signin", "signup"] as const).map((m) => {
+              const on = mode === m;
+              return (
+                <Pressable
+                  key={m}
+                  onPress={() => pick(m)}
+                  accessibilityRole="tab"
+                  accessibilityState={{ selected: on }}
+                  style={[styles.mode, on ? { backgroundColor: p.violetSolid } : null]}
+                >
+                  <Text style={[styles.modeText, { color: on ? "#fff" : p.inkSoft }]}>{m === "signin" ? "Sign in" : "Create account"}</Text>
+                </Pressable>
+              );
+            })}
+          </View>
+
           <View style={{ gap: 12 }}>
             <TextInput
               style={field}
@@ -106,14 +151,21 @@ export default function SignIn() {
               style={field}
               value={password}
               onChangeText={setPassword}
-              placeholder="Password"
+              placeholder={mode === "signin" ? "Password" : "At least 8 characters"}
               placeholderTextColor={p.inkSoft}
               secureTextEntry
-              textContentType="password"
+              textContentType={mode === "signin" ? "password" : "newPassword"}
+              autoComplete={mode === "signin" ? "current-password" : "new-password"}
               accessibilityLabel="Password"
             />
 
             {error ? <Text style={[styles.error, { color: p.destructive }]}>{error}</Text> : null}
+            {sent ? (
+              <View style={[styles.sent, { backgroundColor: p.mintSoft }]}>
+                <Text style={[styles.sentTitle, { color: p.ink }]}>Check your inbox 💌</Text>
+                <Text style={[styles.sentBody, { color: p.inkSoft }]}>Confirm your email, then come back and sign in.</Text>
+              </View>
+            ) : null}
 
             <Pressable
               onPress={submit}
@@ -129,7 +181,11 @@ export default function SignIn() {
                 },
               ]}
             >
-              {busy ? <ActivityIndicator color="#fff" /> : <Text style={styles.buttonText}>Sign in</Text>}
+              {busy ? (
+                <ActivityIndicator color="#fff" />
+              ) : (
+                <Text style={styles.buttonText}>{mode === "signin" ? "Let me in 🍓" : "Start with Momo 🚀"}</Text>
+              )}
             </Pressable>
           </View>
         </Sticker>
@@ -189,6 +245,12 @@ const styles = StyleSheet.create({
     fontSize: 16,
   },
   error: { fontFamily: FONT.bodySemi, fontSize: 13 },
+  modes: { flexDirection: "row", gap: 4, borderRadius: 999, padding: 4, marginBottom: 16 },
+  mode: { flex: 1, alignItems: "center", borderRadius: 999, paddingVertical: 10 },
+  modeText: { fontFamily: FONT.bodyBold, fontSize: 14 },
+  sent: { borderRadius: 16, paddingHorizontal: 14, paddingVertical: 12 },
+  sentTitle: { fontFamily: FONT.bodyBold, fontSize: 14 },
+  sentBody: { fontFamily: FONT.bodySemi, fontSize: 12, marginTop: 2 },
   button: {
     height: 52,
     borderRadius: RADIUS.pill,

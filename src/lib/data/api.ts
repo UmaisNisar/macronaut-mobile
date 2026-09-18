@@ -136,6 +136,11 @@ export const remote: Remote = {
     if (error) fail("update your profile", error, status);
   },
 
+  async saveProfile(row) {
+    const { error, status } = await supabase.from("profiles").upsert(row, { onConflict: "id" });
+    if (error) fail("set up your profile", error, status);
+  },
+
   async upsertGoal(row) {
     const { error, status } = await supabase.from("goal_snapshots").upsert(row, { onConflict: "user_id,effective_from" });
     if (error) fail("save your plan", error, status);

@@ -70,7 +70,7 @@ export default function Today() {
     (data === null && neverSynced && status === "offline"
       ? "Can’t reach Macronaut, and nothing is saved on this phone yet."
       : data === null && !neverSynced
-        ? "No profile yet — finish onboarding on the web app first."
+        ? "This account isn’t set up yet — taking you to setup…"
         : null);
 
   const firstName = data?.profile.displayName?.split(" ")[0];

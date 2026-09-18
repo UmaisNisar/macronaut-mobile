@@ -28,7 +28,7 @@ import { FONT, useTheme } from "@/lib/theme";
  */
 
 const RATES = [0.25, 0.5, 0.75, 1] as const;
-const numeric = (v: string) => {
+export const numeric = (v: string) => {
   const n = Number.parseFloat(v.replace(",", "."));
   return Number.isFinite(n) ? n : 0;
 };
@@ -186,46 +186,11 @@ export function PlanEditor({ profile, onSave }: { profile: Profile; onSave: (cha
       </Row>
 
       <Group label="Pace">
-        <View style={styles.rates}>
-          {RATES.map((rate) => {
-            const on = weeklyLossKg === rate;
-            return (
-              <Pressable
-                key={rate}
-                onPress={() => setWeeklyLossKg(rate)}
-                accessibilityRole="button"
-                accessibilityState={{ selected: on }}
-                style={[styles.rate, { backgroundColor: p.inset, borderColor: on ? p.violet : "transparent" }]}
-              >
-                <Text style={[styles.rateValue, { color: p.ink }]}>{units === "metric" ? `${rate} kg` : `${round(kgToLb(rate), 1)} lb`}</Text>
-                <Label style={{ fontSize: 8, marginTop: 2 }}>per week</Label>
-              </Pressable>
-            );
-          })}
-        </View>
+        <PacePicker units={units} value={weeklyLossKg} onChange={setWeeklyLossKg} />
       </Group>
 
       <Group label="Activity level">
-        <View style={{ gap: 8 }}>
-          {ACTIVITY_LEVELS.map((level) => {
-            const on = activityLevel === level;
-            return (
-              <Pressable
-                key={level}
-                onPress={() => setActivityLevel(level)}
-                accessibilityRole="radio"
-                accessibilityState={{ checked: on }}
-                style={[styles.activity, { backgroundColor: p.inset, borderColor: on ? p.violet : "transparent" }]}
-              >
-                <View style={{ flex: 1 }}>
-                  <Text style={[styles.activityLabel, { color: p.ink }]}>{ACTIVITY_COPY[level].label}</Text>
-                  <Text style={[styles.activityDetail, { color: p.inkSoft }]}>{ACTIVITY_COPY[level].detail}</Text>
-                </View>
-                <View style={[styles.radio, { borderColor: on ? p.violet : p.track, backgroundColor: on ? p.violet : "transparent" }]} />
-              </Pressable>
-            );
-          })}
-        </View>
+        <ActivityPicker value={activityLevel} onChange={setActivityLevel} />
       </Group>
 
       <PrimaryButton label="Save flight plan" onPress={() => void save()} busy={pending} />
@@ -271,8 +236,73 @@ export function PlanEditor({ profile, onSave }: { profile: Profile; onSave: (cha
   );
 }
 
+/**
+ * The four paces. `filled` is onboarding's look (the choice in solid violet);
+ * the plan editor marks it with a ring.
+ */
+export function PacePicker({ units, value, onChange, filled }: { units: UnitSystem; value: number; onChange: (kg: number) => void; filled?: boolean }) {
+  const p = useTheme();
+  return (
+    <View style={styles.rates}>
+      {RATES.map((rate) => {
+        const on = value === rate;
+        const solid = filled && on;
+        return (
+          <Pressable
+            key={rate}
+            onPress={() => onChange(rate)}
+            accessibilityRole="button"
+            accessibilityState={{ selected: on }}
+            style={[
+              styles.rate,
+              solid
+                ? { backgroundColor: p.violetSolid, borderColor: "transparent", boxShadow: `0px 3px 0px 0px ${p.primaryLip}` }
+                : { backgroundColor: filled ? p.muted : p.inset, borderColor: on ? p.violet : "transparent" },
+            ]}
+          >
+            <Text style={[styles.rateValue, { color: solid ? "#fff" : p.ink }]}>{units === "metric" ? `${rate} kg` : `${round(kgToLb(rate), 1)} lb`}</Text>
+            <Label style={{ fontSize: 8, marginTop: 2, ...(solid ? { color: "#fff" } : null) }}>per week</Label>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
+
+export function ActivityPicker({ value, onChange, filled }: { value: ActivityLevel; onChange: (level: ActivityLevel) => void; filled?: boolean }) {
+  const p = useTheme();
+  return (
+    <View style={{ gap: 8 }}>
+      {ACTIVITY_LEVELS.map((level) => {
+        const on = value === level;
+        const solid = filled && on;
+        return (
+          <Pressable
+            key={level}
+            onPress={() => onChange(level)}
+            accessibilityRole="radio"
+            accessibilityState={{ checked: on }}
+            style={[
+              styles.activity,
+              solid
+                ? { backgroundColor: p.violetSolid, borderColor: "transparent", boxShadow: `0px 3px 0px 0px ${p.primaryLip}` }
+                : { backgroundColor: filled ? p.muted : p.inset, borderColor: on ? p.violet : "transparent" },
+            ]}
+          >
+            <View style={{ flex: 1 }}>
+              <Text style={[styles.activityLabel, { color: solid ? "#fff" : p.ink }]}>{ACTIVITY_COPY[level].label}</Text>
+              <Text style={[styles.activityDetail, { color: solid ? "rgba(255,255,255,0.85)" : p.inkSoft }]}>{ACTIVITY_COPY[level].detail}</Text>
+            </View>
+            <View style={[styles.radio, { borderColor: on ? (solid ? "#fff" : p.violet) : p.track, backgroundColor: on ? (solid ? "#fff" : p.violet) : "transparent" }]} />
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
+
 /** Side by side, sharing the width. */
-function Row({ children }: { children: ReactNode[] }) {
+export function Row({ children }: { children: ReactNode[] }) {
   return (
     <View style={{ flexDirection: "row", gap: 12 }}>
       {children.map((child, i) => (
@@ -284,7 +314,7 @@ function Row({ children }: { children: ReactNode[] }) {
   );
 }
 
-function Group({ label, children }: { label: string; children: ReactNode }) {
+export function Group({ label, children }: { label: string; children: ReactNode }) {
   const p = useTheme();
   return (
     <View>
@@ -294,7 +324,7 @@ function Group({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-function Unit({ suffix, children }: { suffix: string; children: ReactNode }) {
+export function Unit({ suffix, children }: { suffix: string; children: ReactNode }) {
   return (
     <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
       {children}
@@ -312,7 +342,7 @@ function Nudge({ label, onPress }: { label: string; onPress: () => void }) {
   );
 }
 
-function Chips({ options, value, onChange }: { options: { value: string; label: string }[]; value: string; onChange: (v: string) => void }) {
+export function Chips({ options, value, onChange }: { options: { value: string; label: string }[]; value: string; onChange: (v: string) => void }) {
   const p = useTheme();
   return (
     <View style={styles.chips}>

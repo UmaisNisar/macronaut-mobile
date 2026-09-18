@@ -4,6 +4,7 @@ import * as Linking from "expo-linking";
 import * as WebBrowser from "expo-web-browser";
 import type { Session } from "@supabase/supabase-js";
 
+import { CredentialsInput } from "@/lib/schemas";
 import { supabase } from "@/lib/supabase/client";
 
 /**
@@ -19,6 +20,11 @@ type AuthState = {
   session: Session | null;
   loading: boolean;
   signIn: (email: string, password: string) => Promise<string | null>;
+  /**
+   * A new account. With email confirmation on (as it is), there is no
+   * session until the link in the email is followed, and `confirm` says so.
+   */
+  signUp: (email: string, password: string) => Promise<{ error: string } | { confirm: boolean }>;
   /** Null on success or when the person closes the sheet; otherwise why not. */
   signInWithGoogle: () => Promise<string | null>;
   signOut: () => Promise<void>;
@@ -52,6 +58,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         password,
       });
       return error ? error.message : null;
+    },
+    async signUp(email, password) {
+      const parsed = CredentialsInput.safeParse({ email, password });
+      if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Check your details." };
+      const { data, error } = await supabase.auth.signUp(parsed.data);
+      if (error) return { error: error.message };
+      return { confirm: !data.session };
     },
     async signInWithGoogle() {
       // In a browser the page itself goes to Google and comes back; the

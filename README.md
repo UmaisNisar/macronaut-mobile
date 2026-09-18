@@ -177,10 +177,25 @@ The website's five, behind its dock, each reading the phone's copy:
 Day rollups are pulled for 120 days, so Journey can set two months against
 the two before them.
 
+## Setting up an account
+
+Any signed-in account with no profile — a new one, a first Google sign-in,
+one that has just started over — goes from the tabs to onboarding, the
+website's six steps: name, age and sex; height and weight; goal and pace;
+activity; your own Gemini key (skipped for accounts on the server's key); and
+the plan that comes out. The tabs only decide this after the phone has asked
+the server, so an account that is set up is never sent there on a phone
+that simply has not synced yet.
+
+Finishing writes what the website's `completeOnboardingAction` writes — the
+profile, a plan from today, and a first weigh-in unless there is one — as the
+signed-in person, straight to the server rather than through the queue, since
+there is no account to be offline with yet. The phone then pulls them down.
+
 ## Running it
 
 ```bash
-npm test           # 261 tests: the website's rules, the local database and
+npm test           # 269 tests: the website's rules, the local database and
                    # its queue against real SQLite (node:sqlite) and a fake
                    # server, the read-meal function, and the colour maths
 npm run typecheck  # app, then tests (which alone get Node's types)
@@ -194,9 +209,13 @@ in development, and it starts from `index.web.tsx`, which loads CanvasKit
 (Skia as WebAssembly) before the app renders. `npm install` copies
 `canvaskit.wasm` into `public/`; phones never use either.
 
-## Signing in
+## Signing in and signing up
 
-Google first, as on the website, then email and password. Both use PKCE, so
+Google first, as on the website, then email and password, with the website's
+switch between signing in and making an account. The project asks new
+accounts to confirm their email, so signing up with a password ends at "check
+your inbox"; the link lands on the website, and the person then signs in on
+the phone. Google needs no confirmation. Both use PKCE, so
 the code a sign-in hands back is useless without a secret the device made
 when it started. The browser build is sent back to `http://localhost:8081`;
 a phone to `macronautmobile://auth`, or an `exp://` link under Expo Go. All
@@ -220,9 +239,8 @@ The website's design, redrawn natively rather than approximated:
 
 ## What comes next
 
-1. **Not carried over yet**: sign-up and onboarding (a new account still
-   starts on the website), reminders, the error log, data export, barcodes,
-   and reading a photo taken offline.
+1. **Not carried over yet**: reminders, the error log, data export,
+   barcodes, and reading a photo taken offline.
 2. **Native where the web struggled**: ML Kit for barcodes, push through FCM
    and APNs for reminders.
 3. **Release**: EAS builds, including iOS from Windows.

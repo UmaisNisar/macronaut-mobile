@@ -321,6 +321,7 @@ describe("pull", () => {
       deleteWeight: unexpected,
       setWeightCoach: unexpected,
       patchProfile: unexpected,
+      saveProfile: unexpected,
       upsertGoal: unexpected,
       reports: async () => [],
       saveReport: unexpected,

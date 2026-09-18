@@ -232,7 +232,24 @@ export function Magnet({
   );
 }
 
+/** A small outlined pill button, for secondary actions on a card. */
+export function SmallButton({ label, onPress, disabled }: { label: string; onPress: () => void; disabled?: boolean }) {
+  const p = useTheme();
+  return (
+    <Pressable
+      onPress={onPress}
+      disabled={disabled}
+      accessibilityRole="button"
+      style={({ pressed }) => [styles.smallButton, { borderColor: mix(p.violet, 30, p.inset), backgroundColor: pressed ? p.muted : p.inset, opacity: disabled ? 0.5 : 1 }]}
+    >
+      <Text style={[styles.smallButtonText, { color: p.ink }]}>{label}</Text>
+    </Pressable>
+  );
+}
+
 const styles = StyleSheet.create({
+  smallButton: { alignSelf: "flex-start", borderWidth: 2, borderRadius: 999, paddingHorizontal: 14, paddingVertical: 8 },
+  smallButtonText: { fontFamily: FONT.bodyBold, fontSize: 13 },
   magnet: { flexGrow: 1, flexBasis: "45%", borderRadius: 16, paddingHorizontal: 14, paddingVertical: 12 },
   magnetValue: { fontFamily: FONT.display, fontSize: 20, lineHeight: 22, marginTop: 4 },
   magnetHint: { fontFamily: FONT.body, fontSize: 12, marginTop: 4 },
