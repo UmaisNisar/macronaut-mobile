@@ -1,5 +1,7 @@
 import { useColorScheme } from "react-native";
 
+import { useAppearance } from "@/lib/appearance";
+
 import { alpha, mix } from "@/lib/color";
 
 /**
@@ -206,8 +208,12 @@ function build(base: Base, dark: boolean): Palette {
 
 export const PALETTES = { light: build(LIGHT, false), dark: build(DARK, true) } as const;
 
+/** The palette in force: the one picked on You, or the phone's own setting. */
 export function useTheme(): Palette {
-  return useColorScheme() === "dark" ? PALETTES.dark : PALETTES.light;
+  const system = useColorScheme();
+  const picked = useAppearance();
+  const dark = picked === "system" ? system === "dark" : picked === "dark";
+  return dark ? PALETTES.dark : PALETTES.light;
 }
 
 /**

@@ -574,6 +574,79 @@ export async function logWeight(
   return { previousKg };
 }
 
+export type PlanChange = {
+  displayName?: string | null;
+  age: number;
+  gender: Profile["gender"];
+  heightCm: number;
+  currentWeightKg: number;
+  targetWeightKg: number;
+  weeklyLossKg: number;
+  activityLevel: Profile["activityLevel"];
+  units: Profile["units"];
+};
+
+/**
+ * A new plan — the website's updateGoalsAction, on the phone. The profile
+ * takes the new numbers, a plan worked out from them starts today, and today
+ * is scored against it; days already logged keep the plan they were scored on.
+ * Null when it saved, or why it could not.
+ */
+export async function savePlan(db: Db, owner: string, change: PlanChange, today: Iso, at: string): Promise<string | null> {
+  if (change.targetWeightKg > change.currentWeightKg + 0.001) {
+    return "Target weight cannot be above your current weight.";
+  }
+  let problem: string | null = null;
+  await db.tx(async (t) => {
+    const [profileRow] = await t.all<Stored>("SELECT row FROM profile LIMIT 1");
+    if (!profileRow) {
+      problem = "There is no profile on this phone yet.";
+      return;
+    }
+    const before = toProfile(parse(profileRow));
+    const columns: Row = {
+      display_name: change.displayName ?? before.displayName,
+      age: change.age,
+      gender: change.gender,
+      height_cm: change.heightCm,
+      current_weight_kg: change.currentWeightKg,
+      target_weight_kg: change.targetWeightKg,
+      weekly_loss_kg: change.weeklyLossKg,
+      activity_level: change.activityLevel,
+      units: change.units,
+    };
+    await patchLocalProfile(t, columns);
+    await enqueueLatest(t, "patch_profile", "plan", columns, at);
+
+    const targets = computeTargets({
+      age: change.age,
+      gender: change.gender,
+      heightCm: change.heightCm,
+      weightKg: change.currentWeightKg,
+      targetWeightKg: change.targetWeightKg,
+      weeklyLossKg: change.weeklyLossKg,
+      activityLevel: change.activityLevel,
+    });
+    const goal: Row = {
+      user_id: owner,
+      effective_from: today,
+      age: change.age,
+      gender: change.gender,
+      height_cm: change.heightCm,
+      weight_kg: change.currentWeightKg,
+      target_weight_kg: change.targetWeightKg,
+      weekly_loss_kg: change.weeklyLossKg,
+      activity_level: change.activityLevel,
+      targets,
+    };
+    await putGoal(t, goal);
+    await enqueueLatest(t, "upsert_goal", today, goal, at);
+    await enqueueRecompute(t, today, at);
+    await recomputeLocalDay(t, today, at);
+  });
+  return problem;
+}
+
 /** Remove a weigh-in; the current weight falls back to the newest one left. */
 export async function deleteWeight(db: Db, date: Iso, at: string): Promise<void> {
   await db.tx(async (t) => {
@@ -756,6 +829,8 @@ export type OutboxState = {
 
 /** Writes someone made by hand — the ones signing out would lose. The rest are worked out again. */
 const PERSON_MADE: ReadonlySet<OutboxOp["op"]> = new Set(["add_food", "delete_food", "upsert_weight", "delete_weight"]);
+/** A plan saved by hand is one too; the plan a weigh-in re-tunes is worked out again. */
+const madeByHand = (o: OutboxOp) => PERSON_MADE.has(o.op) || (o.op === "patch_profile" && o.ref === "plan");
 
 export async function outboxState(db: Db): Promise<OutboxState> {
   const ops = (await db.all<StoredOp>("SELECT * FROM outbox ORDER BY seq")).map(toOp);
@@ -773,6 +848,6 @@ export async function outboxState(db: Db): Promise<OutboxState> {
     refused,
     weighIns,
     waiting: live.length,
-    changes: live.filter((o) => PERSON_MADE.has(o.op)).length,
+    changes: live.filter(madeByHand).length,
   };
 }

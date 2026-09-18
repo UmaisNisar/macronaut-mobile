@@ -112,11 +112,22 @@ on the website stop opening.
 
 ```bash
 npm run functions:check   # deno check, both functions
-npm run functions:deploy  # read-meal and write-coach; uses the Supabase CLI login
+npm run functions:deploy  # read-meal, write-coach, account; uses the Supabase CLI login
 ```
 
 Still to come: barcodes, and reading a photo taken offline once back online
 (the website queues those).
+
+A third function, `account`, handles your Gemini key and leaving:
+
+- **The key.** It says which key is in use, and checks a pasted key with
+  Google at the website's limit of 10 checks a day. The key is sealed in the
+  website's format, so a key saved on the phone opens on the website and the
+  other way round. It can also remove the key.
+- **Starting over and leaving.** Starting over removes the account's rows, as
+  the signed-in person. Deleting the account also removes the sign-in. Only
+  that step uses the service-role key, which Supabase provides to every
+  function, and only for the id the caller's own token proved.
 
 ## The coach and badges
 
@@ -142,10 +153,34 @@ six weeks of days where the website sees a year. Every rule only gets easier
 with more history, so the phone can unlock a badge later than the website
 would, but never wrongly.
 
+## The tabs
+
+The website's five, behind its dock, each reading the phone's copy:
+
+- **Today**: the jar, logging, the coach note, badges.
+- **Journal**: any day and month, search, and backfilling meals. Meals are
+  kept for six weeks. An older month is fetched the first time it is opened
+  and kept after that, and the phone records which days it holds, so a month
+  it never fetched is not shown as empty.
+- **Journey**: the road to the goal weight, the weight line, the period
+  comparison and every weigh-in. A weigh-in follows the website's
+  `logWeightAction`: it is kept by its date, the newest one becomes the
+  current weight, and when it changes the plan's calories a new plan starts
+  today.
+- **Insights**: the recap (slides, then Momo's write-up), the numbers behind
+  it, sugar sources, streaks and the sticker book. A recap is only written
+  when asked for, and is filed under the website's fingerprint, so either app
+  can show the other's.
+- **You**: the plan editor, which writes a new plan from today; your own
+  Gemini key; plan history; appearance; sign out; start over; delete account.
+
+Day rollups are pulled for 120 days, so Journey can set two months against
+the two before them.
+
 ## Running it
 
 ```bash
-npm test           # 221 tests: the website's rules, the local database and
+npm test           # 261 tests: the website's rules, the local database and
                    # its queue against real SQLite (node:sqlite) and a fake
                    # server, the read-meal function, and the colour maths
 npm run typecheck  # app, then tests (which alone get Node's types)
@@ -185,8 +220,9 @@ The website's design, redrawn natively rather than approximated:
 
 ## What comes next
 
-1. **The other tabs**: History, Progress, Insights and Profile, on the same
-   local database.
+1. **Not carried over yet**: sign-up and onboarding (a new account still
+   starts on the website), reminders, the error log, data export, barcodes,
+   and reading a photo taken offline.
 2. **Native where the web struggled**: ML Kit for barcodes, push through FCM
-   and APNs.
+   and APNs for reminders.
 3. **Release**: EAS builds, including iOS from Windows.

@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Redirect } from "expo-router";
-import { Alert, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { CoachPanel } from "@/components/coach-panel";
@@ -46,7 +46,7 @@ import { loadToday, type TodayScreen } from "@/lib/today";
 
 export default function Today() {
   const p = useTheme();
-  const { session, loading: authLoading, signOut } = useAuth();
+  const { session, loading: authLoading } = useAuth();
   const { status, syncedAt, sync } = useLocalData();
   const { value: data, error } = useLocal((db) => loadToday(db, todayIso()));
   const [refreshing, setRefreshing] = useState(false);
@@ -107,40 +107,9 @@ export default function Today() {
 
         {data ? <Day data={data} /> : null}
 
-        {/* Here until there is a Profile screen to hold it. */}
-        <Pressable
-          onPress={() => confirmSignOut(data?.outbox ?? null, signOut)}
-          accessibilityRole="button"
-          hitSlop={10}
-          style={styles.signOutWrap}
-        >
-          <Text style={[styles.signOut, { color: p.inkSoft }]}>Sign out</Text>
-        </Pressable>
       </ScrollView>
     </SafeAreaView>
   );
-}
-
-/**
- * Signing out empties the phone. With meals still waiting to be sent, that
- * would lose them, so it asks first — and says how many.
- */
-function confirmSignOut(outbox: { waiting: number; changes: number } | null, signOut: () => Promise<void>) {
-  if (!outbox || outbox.waiting === 0) {
-    void signOut();
-    return;
-  }
-  // A day's rebuild can be all that is left; it is still worth not losing.
-  const waiting = Math.max(1, outbox.changes);
-  const message = `${waiting} change${waiting === 1 ? " hasn’t" : "s haven’t"} reached Macronaut yet. Signing out now loses ${waiting === 1 ? "it" : "them"}.`;
-  if (Platform.OS === "web") {
-    if (window.confirm(`${message}\n\nSign out anyway?`)) void signOut();
-    return;
-  }
-  Alert.alert("Sign out anyway?", message, [
-    { text: "Stay signed in", style: "cancel" },
-    { text: "Sign out", style: "destructive", onPress: () => void signOut() },
-  ]);
 }
 
 function Day({ data }: { data: TodayScreen }) {
@@ -307,8 +276,6 @@ const styles = StyleSheet.create({
   content: { padding: 16, paddingBottom: DOCK_CLEARANCE + 24, gap: 16 },
   header: { flexDirection: "row", alignItems: "center", gap: 12 },
   h1: { fontFamily: FONT.display, fontSize: 24, lineHeight: 29, letterSpacing: -0.36, marginTop: 2 },
-  signOutWrap: { alignSelf: "center", marginTop: 8 },
-  signOut: { fontFamily: FONT.bodyBold, fontSize: 13 },
   offline: { fontFamily: FONT.body, fontSize: 12, textAlign: "center" },
   scoreRow: { flexDirection: "row", alignItems: "center", gap: 12, marginTop: 20, marginBottom: 16 },
   scoreNote: { flex: 1, fontFamily: FONT.body, fontSize: 14, lineHeight: 22 },

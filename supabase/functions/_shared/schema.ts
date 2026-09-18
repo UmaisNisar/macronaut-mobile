@@ -185,3 +185,12 @@ export const AiCoachNote = z.object({
   nextMove: z.string().max(220).default(""),
 });
 export type AiCoachNote = z.infer<typeof AiCoachNote>;
+
+/** What the account function is asked to do. */
+export const AccountRequest = z.discriminatedUnion("action", [
+  z.object({ action: z.literal("status") }),
+  z.object({ action: z.literal("save-key"), key: z.string().max(400), today: z.string().regex(/^\d{4}-\d{2}-\d{2}$/) }),
+  z.object({ action: z.literal("remove-key") }),
+  z.object({ action: z.literal("reset") }),
+  z.object({ action: z.literal("delete") }),
+]);

@@ -200,3 +200,49 @@ export async function generateJson<T>(options: GenerateOptions<T>): Promise<Gene
     detail: lastDetail || "Gemini request failed",
   };
 }
+
+export type KeyCheck =
+  | { ok: true }
+  | { ok: false; reason: "invalid" | "unreachable"; message: string };
+
+/**
+ * Whether a pasted key works, without spending any of its quota.
+ *
+ * Listing models is free and needs the same permission generation does, so a
+ * key that passes this will work for logging.
+ */
+export async function checkGeminiKey(apiKey: string): Promise<KeyCheck> {
+  let response: Response;
+  try {
+    response = await fetch(`${ENDPOINT}?pageSize=1`, {
+      headers: { "x-goog-api-key": apiKey },
+      signal: AbortSignal.timeout(10_000),
+    });
+  } catch {
+    return {
+      ok: false,
+      reason: "unreachable",
+      message: "Google could not be reached just now. Try again in a moment.",
+    };
+  }
+
+  if (response.ok) return { ok: true };
+
+  const body = (await response.text()).slice(0, 600);
+  // Rate-limited means Google recognised the key; it is simply busy.
+  if (response.status === 429) return { ok: true };
+  if (isKeyRefusal(response.status, body)) {
+    return {
+      ok: false,
+      reason: "invalid",
+      message: /SERVICE_DISABLED|has not been used/i.test(body)
+        ? "That key belongs to a project without the Gemini API switched on. Create the key in Google AI Studio instead."
+        : "Google did not accept that key. Copy it again from AI Studio — the whole thing, starting with AIza.",
+    };
+  }
+  return {
+    ok: false,
+    reason: "unreachable",
+    message: `Google answered with an error (${response.status}). Try again in a moment.`,
+  };
+}

@@ -28,7 +28,9 @@ import {
   readProfile,
   readWeights,
   saveCoach,
+  savePlan as savePlanLocally,
   saveReport,
+  type PlanChange,
   saveWeightCoach,
   searchFood,
   syncedAt as readSyncedAt,
@@ -41,7 +43,7 @@ import { weightCoachContext } from "@/lib/coach";
 import type { AiWeightNote } from "@/lib/schemas";
 import { addDays } from "@/lib/date";
 import { entriesFromPhoto, entriesFromReading, repeatEntry, type Logged, type MealReading } from "@/lib/logging";
-import { readMeal, writeCoach, writeReport, writeWeightCoach } from "@/lib/data/reader";
+import { accountCall, readMeal, writeCoach, writeReport, writeWeightCoach, type KeyStatus } from "@/lib/data/reader";
 import { toFood } from "@/lib/data/rows";
 import type { FoodEntry } from "@/lib/schemas";
 import { openLocalDb } from "@/lib/db/open";
@@ -118,6 +120,15 @@ type LocalData = {
    * a message when the allowance is spent or there is no signal.
    */
   writeRecap: (input: { context: ReportContext; signature: string; periodStart: string; today: string }) => Promise<string | null>;
+  /** A new plan from today. Null when saved, or why not. */
+  savePlan: (change: PlanChange) => Promise<string | null>;
+  /** The Gemini key: which one serves the account, adding one, removing it. */
+  keyStatus: () => Promise<KeyStatus | string>;
+  saveKey: (key: string) => Promise<KeyStatus | string>;
+  removeKey: () => Promise<KeyStatus | string>;
+  /** Start over (the data goes, the sign-in stays) or leave. Null when done, or why not. */
+  resetAccount: () => Promise<string | null>;
+  deleteAccount: () => Promise<string | null>;
 };
 
 const Ctx = createContext<LocalData | null>(null);
@@ -447,6 +458,45 @@ export function LocalDataProvider({ children }: { children: ReactNode }) {
     [ready, userId, afterWrite],
   );
 
+  const savePlan = useCallback(
+    async (change: PlanChange): Promise<string | null> => {
+      if (!ready || !userId) return NOT_READY;
+      const problem = await savePlanLocally(ready, userId, change, todayIso(), new Date().toISOString());
+      if (!problem) afterWrite();
+      return problem;
+    },
+    [ready, userId, afterWrite],
+  );
+
+  const keyCall = useCallback(async (body: Parameters<typeof accountCall>[0]): Promise<KeyStatus | string> => {
+    const reply = await accountCall(body);
+    if (!reply.ok) return reply.message;
+    return reply.status ?? "That answer could not be read.";
+  }, []);
+  const keyStatus = useCallback(() => keyCall({ action: "status" }), [keyCall]);
+  const saveKey = useCallback((key: string) => keyCall({ action: "save-key", key, today: todayIso() }), [keyCall]);
+  const removeKey = useCallback(() => keyCall({ action: "remove-key" }), [keyCall]);
+
+  const resetAccount = useCallback(async (): Promise<string | null> => {
+    if (!ready || !userId) return NOT_READY;
+    const reply = await accountCall({ action: "reset" });
+    if (!reply.ok) return reply.message;
+    // The server has nothing now; neither should the phone, down to its queue.
+    await forget(ready);
+    await claim(ready, userId);
+    setRevision((r) => r + 1);
+    void sync();
+    return null;
+  }, [ready, userId, sync]);
+
+  const deleteAccount = useCallback(async (): Promise<string | null> => {
+    const reply = await accountCall({ action: "delete" });
+    if (!reply.ok) return reply.message;
+    // Signing out empties the phone (see SIGNED_OUT above).
+    await supabase.auth.signOut({ scope: "local" }).catch(() => undefined);
+    return null;
+  }, []);
+
   const removeWeight = useCallback(
     async (date: string) => {
       if (!ready) return;
@@ -480,6 +530,12 @@ export function LocalDataProvider({ children }: { children: ReactNode }) {
     askWeightCoach,
     removeWeight,
     writeRecap,
+    savePlan,
+    keyStatus,
+    saveKey,
+    removeKey,
+    resetAccount,
+    deleteAccount,
   };
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

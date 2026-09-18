@@ -150,3 +150,36 @@ async function call(
   }
   return { data };
 }
+
+/** Which Gemini key serves the account — the account function's status. */
+export const KeyStatus = z.object({
+  source: z.enum(["own", "server", "none"]),
+  hint: z.string().nullable(),
+  unreadable: z.boolean(),
+  model: z.string(),
+});
+export type KeyStatus = z.infer<typeof KeyStatus>;
+
+const AccountReply = z.union([
+  z.object({ ok: z.literal(true), status: KeyStatus.optional() }),
+  z.object({ ok: z.literal(false), message: z.string() }),
+]);
+
+export type AccountAction =
+  | { action: "status" }
+  | { action: "save-key"; key: string; today: string }
+  | { action: "remove-key" }
+  | { action: "reset" }
+  | { action: "delete" };
+
+/** The account function (supabase/functions/account): the key, and starting over or leaving. */
+export async function accountCall(
+  body: AccountAction,
+): Promise<{ ok: true; status?: KeyStatus } | { ok: false; message: string }> {
+  // A key check waits on Google; the rest are quick.
+  const answer = await call("account", body, body.action === "save-key" ? 30_000 : TEXT_TIMEOUT_MS);
+  if ("unreachable" in answer) return { ok: false, message: "Macronaut can’t be reached just now. Try again once you’re back online." };
+  if ("error" in answer) return { ok: false, message: answer.error };
+  const parsed = AccountReply.safeParse(answer.data);
+  return parsed.success ? parsed.data : { ok: false, message: "That answer could not be read." };
+}

@@ -1,4 +1,4 @@
-import { createClient } from "@supabase/supabase-js";
+import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import type { ZodType } from "zod";
 
 import type { Settings, Store } from "./access.ts";
@@ -11,7 +11,8 @@ import { vaultKey } from "./vault.ts";
  *
  * Everything is done with the caller's token and the anon key, so row-level
  * security decides what a function can see exactly as it does for the
- * website — the service-role key is never needed.
+ * website. (The one exception is removing a sign-in, in the account
+ * function, which only the admin API can do.)
  */
 
 const env = (name: string) => Deno.env.get(name)?.trim() ?? "";
@@ -51,10 +52,13 @@ const reply = (status: number, body: unknown) =>
 
 export type Caller = { id: string; email: string | null };
 
+/** The caller's own client, for a function that needs more than the Store. */
+export type CallerClient = SupabaseClient;
+
 export function serveAi<T>(
   name: string,
   request: ZodType<T>,
-  handle: (body: T, user: Caller, store: Store, settings: Settings) => Promise<unknown>,
+  handle: (body: T, user: Caller, store: Store, settings: Settings, sb: CallerClient) => Promise<unknown>,
 ): void {
   Deno.serve(async (req) => {
     if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS });
@@ -122,7 +126,7 @@ export function serveAi<T>(
     };
 
     try {
-      return reply(200, await handle(parsed.data, user, store, await settingsReady));
+      return reply(200, await handle(parsed.data, user, store, await settingsReady, sb));
     } catch (error) {
       console.error(`[${name}] failed:`, error);
       return reply(500, { error: "Something went wrong." });

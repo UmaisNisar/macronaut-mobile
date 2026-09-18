@@ -14,6 +14,7 @@ import {
   readGoals,
   readProfile,
   readWeights,
+  savePlan,
   saveWeightCoach,
 } from "@/lib/db/local";
 import { entriesFromText } from "@/lib/logging";
@@ -164,5 +165,48 @@ describe("removing a weigh-in", () => {
     await push(db, server.remote, ME, AT);
     expect(server.weights.has(TODAY)).toBe(false);
     expect(server.calls).not.toContain(`weight ${TODAY}`);
+  });
+});
+
+describe("saving a new plan", () => {
+  const change = {
+    displayName: "Mo",
+    age: 32,
+    gender: "male" as const,
+    heightCm: 175,
+    currentWeightKg: 95,
+    targetWeightKg: 80,
+    weeklyLossKg: 0.75,
+    activityLevel: "moderate" as const,
+    units: "metric" as const,
+  };
+
+  it("updates the profile, starts a plan today, and rescores today only — on the phone and the server", async () => {
+    const { db, server } = await phone();
+    await logFoods(db, entriesFromText("a banana", { owner: ME, date: TODAY, now: AT, newId: () => "b1" })!, AT);
+    await logFoods(db, entriesFromText("a banana", { owner: ME, date: "2026-09-15", now: AT, newId: () => "b0" })!, AT);
+    expect(await savePlan(db, ME, change, TODAY, AT)).toBeNull();
+
+    const expected = computeTargets({ ...change, weightKg: 95 });
+    expect(await readProfile(db)).toMatchObject({ displayName: "Mo", age: 32, targetWeightKg: 80, weeklyLossKg: 0.75, activityLevel: "moderate" });
+    expect((await readGoals(db)).map((g) => [g.effectiveFrom, g.targets.calories])).toEqual([
+      ["2026-08-20", TARGETS.calories],
+      [TODAY, expected.calories],
+    ]);
+    const days = await readDaily(db, "2026-09-15", TODAY);
+    expect(days.at(-1)!.targets.calories).toBe(expected.calories);
+    expect(days[0].targets.calories).toBe(TARGETS.calories);
+    expect((await outboxState(db)).changes).toBe(3);
+
+    await push(db, server.remote, ME, AT);
+    expect(server.profile).toMatchObject({ display_name: "Mo", age: 32, activity_level: "moderate", weekly_loss_kg: 0.75 });
+    expect(server.goals.get(TODAY)).toMatchObject({ user_id: ME, targets: { calories: expected.calories } });
+    expect(server.daily.get(TODAY)).toMatchObject({ calorie_target: expected.calories });
+  });
+
+  it("will not set a target above the current weight", async () => {
+    const { db } = await phone();
+    expect(await savePlan(db, ME, { ...change, targetWeightKg: 99 }, TODAY, AT)).toBe("Target weight cannot be above your current weight.");
+    expect(await readGoals(db)).toHaveLength(1);
   });
 });
