@@ -324,7 +324,8 @@ export async function readAchievements(db: Db): Promise<Unlocked[]> {
 
 /**
  * A write the server has not confirmed. `add_food` carries the whole row;
- * `delete_food` names the meal; `recompute_day` asks for that date's
+ * `update_food` the columns a second reading changed; `delete_food` names
+ * the meal; `recompute_day` asks for that date's
  * `daily_logs` row to be rebuilt once the meals ahead of it have landed;
  * `set_coach` puts a coach note on a day; `unlock` records a badge.
  * Weigh-ins are named by their date, which is unique per person — the
@@ -338,6 +339,7 @@ export type OutboxOp = {
   seq: number;
   op:
     | "add_food"
+    | "update_food"
     | "delete_food"
     | "recompute_day"
     | "set_coach"
@@ -424,6 +426,9 @@ async function reapplyPending(t: RawDriver, at: string): Promise<void> {
         [o.payload.id, o.payload.log_date, o.payload.created_at, JSON.stringify(o.payload)],
       );
       dates.add(o.payload.log_date);
+    } else if (o.op === "update_food" && o.payload) {
+      const date = await patchLocalFood(t, o.ref, o.payload);
+      if (date) dates.add(date);
     } else if (o.op === "delete_food") {
       await t.run("DELETE FROM food_entries WHERE id = ?", [o.ref]);
       if (o.payload?.log_date) dates.add(o.payload.log_date);
@@ -786,6 +791,33 @@ export async function logFoods(
   });
 }
 
+/** Merge columns into a meal the phone holds; its date, or null if it is gone. */
+async function patchLocalFood(t: RawDriver, id: string, columns: Row): Promise<Iso | null> {
+  const [existing] = await t.all<Stored>("SELECT row FROM food_entries WHERE id = ?", [id]);
+  if (!existing) return null;
+  const row = { ...parse(existing), ...columns };
+  await t.run("UPDATE food_entries SET row = ? WHERE id = ?", [JSON.stringify(row), id]);
+  return row.log_date as Iso;
+}
+
+/**
+ * Change a meal where it sits — a guess given a proper reading. Its id,
+ * meal and time stay, so it keeps its place in the day. False when the
+ * meal is no longer on the phone.
+ */
+export async function updateFood(db: Db, id: string, columns: Row, at: string): Promise<boolean> {
+  let found = false;
+  await db.tx(async (t) => {
+    const date = await patchLocalFood(t, id, columns);
+    if (!date) return;
+    found = true;
+    await enqueue(t, "update_food", id, columns, at);
+    await enqueueRecompute(t, date, at);
+    await recomputeLocalDay(t, date, at);
+  });
+  return found;
+}
+
 /**
  * Remove a meal. Always queued, even when the meal itself has not reached
  * the server yet: the add might be on its way up at this very moment, and a
@@ -850,7 +882,7 @@ export type OutboxState = {
 };
 
 /** Writes someone made by hand — the ones signing out would lose. The rest are worked out again. */
-const PERSON_MADE: ReadonlySet<OutboxOp["op"]> = new Set(["add_food", "delete_food", "upsert_weight", "delete_weight"]);
+const PERSON_MADE: ReadonlySet<OutboxOp["op"]> = new Set(["add_food", "update_food", "delete_food", "upsert_weight", "delete_weight"]);
 /** A plan saved by hand is one too; the plan a weigh-in re-tunes is worked out again. */
 const madeByHand = (o: OutboxOp) => PERSON_MADE.has(o.op) || (o.op === "patch_profile" && (o.ref === "plan" || o.ref === "reminders"));
 
@@ -860,7 +892,8 @@ export async function outboxState(db: Db): Promise<OutboxState> {
   const refused = new Map<string, string>();
   const weighIns = new Set(ops.filter((o) => o.op === "upsert_weight" && !o.error).map((o) => o.ref));
   for (const o of ops) {
-    if (o.op !== "add_food") continue;
+    // A meal changed but not yet sent is as unsaved as a new one.
+    if (o.op !== "add_food" && o.op !== "update_food") continue;
     if (o.error) refused.set(o.ref, o.error);
     else unsynced.add(o.ref);
   }

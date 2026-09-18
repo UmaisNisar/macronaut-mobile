@@ -1,14 +1,19 @@
+import { useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { EmptyNest } from "@/components/kit";
+import { useToast } from "@/components/toast";
 import { mix } from "@/lib/color";
+import { useLocalData } from "@/lib/data/local-data";
+import { saved, tap } from "@/lib/haptics";
 import { MEAL_SLOTS, type FoodEntry, type MealSlot } from "@/lib/schemas";
 import { FONT, RADIUS, useTheme, type Palette } from "@/lib/theme";
 
 /**
  * Today's plate, grouped by meal — the website's `MealTimeline`.
  *
- * Each meal can be removed. A meal still waiting to reach the server says so
+ * Each meal can be removed, and one the food table guessed can be sent to
+ * the model for a proper reading. A meal still waiting to reach the server says so
  * while the phone is offline, and one the server refused says why, so
  * nothing on this list is quietly not saved.
  */
@@ -109,6 +114,23 @@ function FoodSticker({
   note: { text: string; alarm: boolean } | null;
 }) {
   const p = useTheme();
+  const { reread } = useLocalData();
+  const toast = useToast();
+  const [trying, setTrying] = useState(false);
+
+  async function retry() {
+    tap();
+    setTrying(true);
+    const result = await reread(entry);
+    setTrying(false);
+    if ("error" in result) {
+      toast.show(result.error);
+      return;
+    }
+    saved();
+    toast.show(`Momo re-read it: ${result.entry.name} · ${Math.round(result.entry.calories)} kcal`);
+  }
+
   return (
     <View
       style={[
@@ -131,10 +153,23 @@ function FoodSticker({
           >{"  ●"}</Text>
         </Text>
         <View style={styles.chips}>
+          {/* A guess, not a reading — and the tag is the way out of it: a
+              label that names a problem and offers no fix is a complaint. */}
           {entry.source === "estimator" ? (
-            <View style={[styles.guess, { backgroundColor: p.sunSoft }]}>
-              <Text style={[styles.guessText, { color: p.sunText }]}>GUESS</Text>
-            </View>
+            <Pressable
+              onPress={() => void retry()}
+              disabled={trying}
+              accessibilityRole="button"
+              accessibilityLabel={`${entry.name} was guessed offline. Have Momo’s AI read it again`}
+              accessibilityState={{ busy: trying, disabled: trying }}
+              hitSlop={8}
+              style={({ pressed }) => [
+                styles.guess,
+                { backgroundColor: pressed ? mix(p.sun, 45, p.card) : p.sunSoft, opacity: trying ? 0.6 : 1 },
+              ]}
+            >
+              <Text style={[styles.guessText, { color: p.sunText }]}>{trying ? "TRYING…" : "GUESS · RETRY"}</Text>
+            </Pressable>
           ) : null}
           <Chip label="P" value={entry.protein} color={p.mint} />
           <Chip label="C" value={entry.carbs} color={p.sky} />

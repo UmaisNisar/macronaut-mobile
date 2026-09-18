@@ -120,6 +120,31 @@ export default function Today() {
   );
 }
 
+/**
+ * Says when some of today came from the food table rather than the model —
+ * the website's EstimateNotice. Without it a keyword guess and a proper
+ * reading look alike, and a strange number looks like the app being flaky.
+ */
+function GuessNotice({ count }: { count: number }) {
+  const p = useTheme();
+  if (!count) return null;
+  return (
+    <View style={[styles.guessNotice, { backgroundColor: p.sunSoft }]}>
+      <Text style={styles.guessEmoji}>🤔</Text>
+      <View style={{ flex: 1, minWidth: 0 }}>
+        <Text style={[styles.guessTitle, { color: p.ink }]}>
+          {count === 1 ? "One item was" : `${count} items were`} guessed offline
+        </Text>
+        <Text style={[styles.guessHint, { color: p.inkSoft }]}>
+          {count === 1 ? "It came from Momo’s built-in food table, so it’s rough. Tap " : "They came from Momo’s built-in food table, so they’re rough. Tap "}
+          <Text style={{ fontFamily: FONT.bodyBold, color: p.sunText }}>GUESS · RETRY</Text>
+          {count === 1 ? " to have the AI take another go." : " on one to have the AI take another go."}
+        </Text>
+      </View>
+    </View>
+  );
+}
+
 function Day({ data }: { data: TodayScreen }) {
   const p = useTheme();
   const { status, logText, logPhoto, logBarcode, logAgain, askCoach, undoLog, discardRefused } = useLocalData();
@@ -222,6 +247,7 @@ function Day({ data }: { data: TodayScreen }) {
             </Pill>
           }
         />
+        <GuessNotice count={entries.filter((e) => e.source === "estimator").length} />
         <MealTimeline
           entries={entries}
           onRemove={undo.removeMeal}
@@ -330,6 +356,10 @@ function Placeholder() {
 /** A sync time as the phone's clock reads it: "3:42 pm", or "Mon 3:42 pm". */
 
 const styles = StyleSheet.create({
+  guessNotice: { flexDirection: "row", alignItems: "flex-start", gap: 10, borderRadius: 18, padding: 12, marginBottom: 14 },
+  guessEmoji: { fontSize: 20, lineHeight: 24 },
+  guessTitle: { fontFamily: FONT.bodyBold, fontSize: 14 },
+  guessHint: { fontFamily: FONT.body, fontSize: 12, lineHeight: 17, marginTop: 2 },
   queue: { flexDirection: "row", alignItems: "center", gap: 12, borderRadius: 24, paddingHorizontal: 16, paddingVertical: 12 },
   queueTitle: { fontFamily: FONT.bodyBold, fontSize: 14 },
   queueBody: { fontFamily: FONT.bodySemi, fontSize: 12, marginTop: 2 },

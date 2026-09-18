@@ -76,6 +76,12 @@ export const remote: Remote = {
     if (error) fail("save a meal", error, status);
   },
 
+  async updateFood(id, columns) {
+    // Sent twice is the same change twice; a meal deleted meanwhile matches nothing.
+    const { error, status } = await supabase.from("food_entries").update(columns).eq("id", id);
+    if (error) fail("update a meal", error, status);
+  },
+
   async deleteFood(id) {
     const { error, status } = await supabase.from("food_entries").delete().eq("id", id);
     if (error) fail("remove a meal", error, status);

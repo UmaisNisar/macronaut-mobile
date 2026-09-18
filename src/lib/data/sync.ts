@@ -29,6 +29,8 @@ export type Remote = {
   daily(start: Iso, end: Iso): Promise<Row[]>;
   /** Insert a meal; one that is already there is left as it is. */
   insertFood(row: Row): Promise<void>;
+  /** Change columns of a meal; one that is no longer there is left gone. */
+  updateFood(id: string, columns: Row): Promise<void>;
   deleteFood(id: string): Promise<void>;
   /** Write a day's rollup, keeping any coach note already on it. */
   upsertDay(row: Row): Promise<void>;
@@ -163,6 +165,8 @@ export async function push(
     try {
       if (op.op === "add_food" && op.payload) {
         await remote.insertFood(op.payload);
+      } else if (op.op === "update_food" && op.payload) {
+        await remote.updateFood(op.ref, op.payload);
       } else if (op.op === "delete_food") {
         await remote.deleteFood(op.ref);
       } else if (op.op === "recompute_day") {

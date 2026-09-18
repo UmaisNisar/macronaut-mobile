@@ -312,6 +312,7 @@ describe("pull", () => {
       achievements: async () => s.achievements,
       // A pull never writes.
       insertFood: unexpected,
+      updateFood: unexpected,
       deleteFood: unexpected,
       upsertDay: unexpected,
       setCoach: unexpected,

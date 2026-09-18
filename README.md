@@ -105,6 +105,11 @@ or no answer, a typed meal is guessed by the phone's copy of the food table
 the website falls back on, marked GUESS, and the "Found it" card says so. A
 photo has no offline guess, so it asks for a connection instead.
 
+The GUESS tag is a button, as on the website (`reanalyseFoodAction`): it
+sends that one item back to read-meal and, if the model answers, changes the
+meal where it sits — same id, meal and time — through an `update_food` op in
+the queue. A reading that falls back to the table again changes nothing.
+
 The function's secrets are set on the Supabase project, not here:
 `MACRONAUT_ENCRYPTION_KEY`, `GEMINI_API_KEY`, `GEMINI_MODEL`,
 `MACRONAUT_AI_PRIORITY_EMAILS`. The first must match Vercel's or keys saved

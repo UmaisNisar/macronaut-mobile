@@ -36,6 +36,7 @@ import {
   setReminder,
   syncedAt as readSyncedAt,
   unlockAchievements,
+  updateFood,
 } from "@/lib/db/local";
 import { ACHIEVEMENT_BY_KEY } from "@/lib/achievements";
 import { earnedFrom } from "@/lib/badges";
@@ -43,7 +44,17 @@ import { dailyTemplate, reportTemplate, weightTemplate, type DailyCoachContext, 
 import { weightCoachContext } from "@/lib/coach";
 import type { AiWeightNote } from "@/lib/schemas";
 import { addDays } from "@/lib/date";
-import { entriesFromBarcode, entriesFromPhoto, entriesFromReading, repeatEntry, restoredEntry, type Logged, type MealReading } from "@/lib/logging";
+import {
+  entriesFromBarcode,
+  entriesFromPhoto,
+  entriesFromReading,
+  repeatEntry,
+  rereadColumns,
+  rereadText,
+  restoredEntry,
+  type Logged,
+  type MealReading,
+} from "@/lib/logging";
 import { askToNotify, bookReminders, canNotify, notificationsSupported } from "@/lib/notify";
 import { reminderMessage, reminderTimes } from "@/lib/reminders";
 import { dismissFailedPhotos, drainPhotos, queuePhoto, readPhotoQueue } from "@/lib/photo-queue";
@@ -113,6 +124,11 @@ type LocalData = {
   /** True while queued photos are being read. */
   readingPhotos: boolean;
   logAgain: (entry: FoodEntry, date: string) => Promise<{ added: FoodEntry[]; unlocked: Badge[] }>;
+  /**
+   * Have the model read a guessed meal properly, and change it where it
+   * sits. Needs signal; a reading no better than the guess changes nothing.
+   */
+  reread: (entry: FoodEntry) => Promise<{ entry: FoodEntry } | { error: string }>;
   /**
    * Write today's coach note and keep it on the day. Null when there is a
    * note (or the template, if the model had nothing); a message when the
@@ -435,6 +451,23 @@ export function LocalDataProvider({ children }: { children: ReactNode }) {
     [ready, userId, afterWrite, refreshBadges],
   );
 
+  const reread = useCallback(
+    async (entry: FoodEntry): Promise<{ entry: FoodEntry } | { error: string }> => {
+      if (!ready) return { error: NOT_READY };
+      const reading: MealReading | { error: string } =
+        status === "offline" ? { unreachable: true } : await readMeal({ kind: "text", text: rereadText(entry), today: todayIso() });
+      if ("error" in reading) return reading;
+      const changed = rereadColumns(reading);
+      if ("error" in changed) return changed;
+      if (!(await updateFood(ready, entry.id, changed.columns, new Date().toISOString()))) {
+        return { error: "That entry no longer exists." };
+      }
+      afterWrite();
+      return { entry: toFood({ ...restoredEntry(entry), ...changed.columns }) };
+    },
+    [ready, status, afterWrite],
+  );
+
   const askCoach = useCallback(
     async (context: DailyCoachContext, signature: string, date: string): Promise<string | null> => {
       if (!ready) return NOT_READY;
@@ -705,6 +738,7 @@ export function LocalDataProvider({ children }: { children: ReactNode }) {
     dismissPhotos,
     readingPhotos,
     logAgain,
+    reread,
     askCoach,
     remove,
     restore,

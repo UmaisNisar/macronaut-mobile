@@ -116,6 +116,11 @@ export function fakeServer(seed: {
       }
       if (!food.has(row.id)) food.set(row.id, row);
     },
+    async updateFood(id, columns) {
+      gate(`update ${id}`);
+      const before = food.get(id);
+      if (before) food.set(id, { ...before, ...columns });
+    },
     async deleteFood(id) {
       gate(`delete ${id}`);
       food.delete(id);

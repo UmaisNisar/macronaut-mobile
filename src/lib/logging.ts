@@ -144,6 +144,54 @@ export function entriesFromBarcode(code: string, reading: MealReading, ctx: NewR
   return rows ? { rows, notice: null } : { error: "That barcode is not in the database yet. Try describing it instead." };
 }
 
+/**
+ * How a guessed item is put to the model for a second reading — the
+ * website's reanalyseFoodAction. The item on its own, with the original
+ * wording as context, so one item goes in and one comes out even when the
+ * sentence it came from named several foods.
+ */
+export function rereadText(entry: FoodEntry): string {
+  return entry.rawInput && entry.rawInput !== entry.name
+    ? `${entry.name}, ${entry.quantity} (from: "${entry.rawInput}")`
+    : `${entry.name}, ${entry.quantity}`;
+}
+
+/**
+ * The columns a second reading changes. The meal keeps its id, its place in
+ * the day and its original wording; only what was guessed is replaced. A
+ * reading that fell back to the food table again is no better than the
+ * guess already there, so that is a message, not a change.
+ */
+export function rereadColumns(reading: MealReading): { columns: Row } | { error: string } {
+  if ("unreachable" in reading) return { error: "A better reading needs a connection. Try again once you’re back online." };
+  if (!reading.ok) {
+    if (!reading.fallback) return { error: reading.message };
+    if (reading.keyIssue === "missing") return { error: "A better reading needs a Gemini key. Add your free one in You, then try again." };
+    if (reading.keyIssue === "refused") return { error: "Google refused your Gemini key. Check it in You, then try again." };
+    return { error: "Momo’s AI still can’t be reached — it’s usually a daily limit. Try again later." };
+  }
+  const best = reading.analysis.foods.find((f) => !/^nothing/i.test(f.name.trim()));
+  if (!best) return { error: "Momo couldn’t make sense of that one." };
+  return {
+    columns: {
+      name: best.name,
+      quantity: best.estimatedQuantity,
+      emoji: resolveFoodEmoji(best.name, best.emoji),
+      calories: round(best.calories),
+      protein: round(best.protein, 1),
+      carbs: round(best.carbs, 1),
+      fat: round(best.fat, 1),
+      fiber: round(best.fiber, 1),
+      sugar: round(best.sugar, 1),
+      confidence: best.confidence,
+      assumptions: [...best.assumptions, ...reading.analysis.assumptions, ...reading.notes],
+      // A real reading can offer runner-ups, which the website lets you swap to.
+      alternatives: best.alternatives,
+      source: "ai",
+    },
+  };
+}
+
 /** A meal put back as it was, for undo: its own id, day and time. */
 export function restoredEntry(entry: FoodEntry): Row {
   return { ...repeatEntry(entry, { owner: entry.userId, date: entry.logDate, now: entry.createdAt, newId: () => entry.id }) };
