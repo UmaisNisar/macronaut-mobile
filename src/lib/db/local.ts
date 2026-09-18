@@ -94,6 +94,11 @@ export async function claim(db: Db, userId: string): Promise<void> {
   });
 }
 
+/** Whose data the phone holds, if anyone's. */
+export async function ownerOf(db: Db): Promise<string | null> {
+  return getMeta(db, "owner");
+}
+
 /** Signing out takes your data off the phone with you. */
 export async function forget(db: Db): Promise<void> {
   await db.tx(emptyAll);

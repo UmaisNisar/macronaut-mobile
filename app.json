@@ -58,7 +58,8 @@
           "microphonePermission": "Macronaut listens when you tap the microphone, so you can say what you ate.",
           "speechRecognitionPermission": "Macronaut turns what you say into the words of your meal."
         }
-      ]
+      ],
+      "expo-background-task"
     ],
     "experiments": {
       "typedRoutes": true,

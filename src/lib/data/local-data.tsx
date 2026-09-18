@@ -58,8 +58,9 @@ import {
   type Logged,
   type MealReading,
 } from "@/lib/logging";
-import { askToNotify, bookReminders, canNotify, notificationsSupported } from "@/lib/notify";
-import { reminderMessage, reminderTimes } from "@/lib/reminders";
+import { askToNotify, canNotify, notificationsSupported } from "@/lib/notify";
+import { refreshSurfaces } from "@/lib/data/surfaces";
+import { startBackgroundSync, stopBackgroundSync } from "@/lib/background";
 import { dismissFailedPhotos, drainPhotos, queuePhoto, readPhotoQueue } from "@/lib/photo-queue";
 import { accountCall, readMeal, writeCoach, writeReport, writeWeightCoach, type KeyStatus } from "@/lib/data/reader";
 import { toFood } from "@/lib/data/rows";
@@ -226,6 +227,7 @@ export function LocalDataProvider({ children }: { children: ReactNode }) {
     if (!opened) return;
     const { data } = supabase.auth.onAuthStateChange((event) => {
       if (event !== "SIGNED_OUT") return;
+      void stopBackgroundSync().catch(() => undefined);
       void forget(opened).then(() => {
         setClaimedFor(null);
         setSyncedAt(null);
@@ -306,6 +308,7 @@ export function LocalDataProvider({ children }: { children: ReactNode }) {
       setClaimedFor(userId);
       setRevision((r) => r + 1);
       void sync();
+      void startBackgroundSync().catch(() => undefined);
     })();
     return () => {
       live = false;
@@ -726,26 +729,11 @@ export function LocalDataProvider({ children }: { children: ReactNode }) {
     [ready, afterWrite],
   );
 
-  // The nudges this phone has booked follow the account: booked again after
-  // every change, so logging anything today takes today's back, and signing
-  // out (no profile) takes them all back.
-  const booked = useRef("");
+  // What shows outside the app follows the account: the nudges are booked
+  // again after every change, so logging anything today takes today's back,
+  // and signing out (no profile) takes them all back; the widgets redraw.
   useEffect(() => {
-    let live = true;
-    void (async () => {
-      const today = todayIso();
-      const profile = ready ? await readProfile(ready) : null;
-      const [day] = ready && profile?.reminderHour != null ? await readDaily(ready, today, today) : [];
-      const times = profile && (await canNotify()) ? reminderTimes({ hour: profile.reminderHour, now: new Date(), loggedToday: (day?.entryCount ?? 0) > 0 }) : [];
-      const message = reminderMessage(profile?.displayName ?? null);
-      const key = `${message.title}|${times.map((t) => t.getTime()).join(",")}`;
-      if (!live || key === booked.current) return;
-      booked.current = key;
-      await bookReminders(times, message);
-    })().catch(() => undefined);
-    return () => {
-      live = false;
-    };
+    void refreshSurfaces(ready);
   }, [ready, revision]);
 
   const removeWeight = useCallback(
