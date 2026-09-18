@@ -30,6 +30,11 @@ export type Remote = {
   deleteFood(id: string): Promise<void>;
   /** Write a day's rollup, keeping any coach note already on it. */
   upsertDay(row: Row): Promise<void>;
+  achievements(): Promise<Row[]>;
+  /** Put a coach note on a day's row, if the server has that row. */
+  setCoach(date: Iso, columns: Row): Promise<void>;
+  /** Record a badge; one already recorded keeps its original date. */
+  unlock(row: Row): Promise<void>;
 };
 
 /**
@@ -79,14 +84,15 @@ export async function pull(
   now: string = new Date().toISOString(),
 ): Promise<boolean> {
   const window = syncWindow(today);
-  const [profile, goals, weights, food, daily] = await Promise.all([
+  const [profile, goals, weights, food, daily, achievements] = await Promise.all([
     remote.profile(),
     remote.goals(),
     remote.weights(),
     remote.food(window.start, window.end),
     remote.daily(window.start, window.end),
+    remote.achievements(),
   ]);
-  return applyPull(db, { profile, goals, weights, window, food, daily }, owner, now);
+  return applyPull(db, { profile, goals, weights, window, food, daily, achievements }, owner, now);
 }
 
 /**
@@ -122,6 +128,11 @@ export async function push(
         const targets = targetsForDate(goals, profile, op.ref);
         const rollup = rollUp(rows.map(toFood), targets);
         await remote.upsertDay(dailyColumns(owner, op.ref, targets, rollup, now));
+      } else if (op.op === "set_coach" && op.payload) {
+        const { coach, coach_generated_at, coach_signature } = op.payload;
+        await remote.setCoach(op.ref, { coach, coach_generated_at, coach_signature });
+      } else if (op.op === "unlock" && op.payload) {
+        await remote.unlock(op.payload);
       }
       await ack(db, op.seq);
       sent += 1;

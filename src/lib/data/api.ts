@@ -80,6 +80,26 @@ export const remote: Remote = {
     if (error) fail("remove a meal", error, status);
   },
 
+  async achievements() {
+    const { data, error } = await supabase.from("achievements").select("*");
+    if (error) fail("load your badges", error);
+    return (data ?? []) as Row[];
+  },
+
+  async setCoach(date, columns) {
+    // An update, not an upsert: the rollup ahead of it in the queue creates
+    // the row, and a note for a day the server has no row for is out of date.
+    const { error, status } = await supabase.from("daily_logs").update(columns).eq("log_date", date);
+    if (error) fail("save the coach note", error, status);
+  },
+
+  async unlock(row) {
+    const { error, status } = await supabase
+      .from("achievements")
+      .upsert(row, { onConflict: "user_id,key", ignoreDuplicates: true });
+    if (error) fail("save a badge", error, status);
+  },
+
   async upsertDay(row) {
     const { error, status } = await supabase
       .from("daily_logs")

@@ -12,5 +12,9 @@
     "../src/**/*.tsx",
     "../expo-env.d.ts",
     "../supabase/functions/_shared/**/*.ts"
+  ],
+  "exclude": [
+    "../node_modules",
+    "../supabase/functions/_shared/serve.ts"
   ]
 }

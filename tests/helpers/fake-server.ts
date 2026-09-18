@@ -7,8 +7,9 @@ import { RemoteError, type Remote } from "@/lib/data/sync";
  * switches mimic the two kinds that matter: the connection dropping, and the
  * server rejecting a row.
  */
-export function fakeServer(seed: { profile: Row; goals: Row[]; food?: Row[]; daily?: Row[] }) {
+export function fakeServer(seed: { profile: Row; goals: Row[]; food?: Row[]; daily?: Row[]; achievements?: Row[] }) {
   const food = new Map<string, Row>((seed.food ?? []).map((r) => [r.id, r]));
+  const achievements = new Map<string, Row>((seed.achievements ?? []).map((r) => [r.key, r]));
   const daily = new Map<string, Row>((seed.daily ?? []).map((r) => [r.log_date, r]));
   const calls: string[] = [];
   const state = {
@@ -72,7 +73,21 @@ export function fakeServer(seed: { profile: Row; goals: Row[]; food?: Row[]; dai
       // Columns left out of an upsert keep their values, as in Postgres.
       daily.set(row.log_date, { id: before?.id ?? `server-${row.log_date}`, coach: null, ...before, ...row });
     },
+    async achievements() {
+      gate("achievements");
+      return [...achievements.values()];
+    },
+    async setCoach(date, columns) {
+      gate(`coach ${date}`);
+      // An update: a day the server has no row for stays without one.
+      const before = daily.get(date);
+      if (before) daily.set(date, { ...before, ...columns });
+    },
+    async unlock(row) {
+      gate(`unlock ${row.key}`);
+      if (!achievements.has(row.key)) achievements.set(row.key, row);
+    },
   };
 
-  return { remote, food, daily, calls, state };
+  return { remote, food, daily, achievements, calls, state };
 }

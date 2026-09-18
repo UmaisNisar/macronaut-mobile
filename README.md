@@ -111,17 +111,41 @@ The function's secrets are set on the Supabase project, not here:
 on the website stop opening.
 
 ```bash
-npm run functions:check   # deno check
-npm run functions:deploy  # uses the Supabase CLI login
+npm run functions:check   # deno check, both functions
+npm run functions:deploy  # read-meal and write-coach; uses the Supabase CLI login
 ```
 
-Still to come: barcodes, the coach note, achievements, and reading a
-photo taken offline once back online (the website queues those).
+Still to come: barcodes, and reading a photo taken offline once back online
+(the website queues those).
+
+## The coach and badges
+
+**The coach note** comes from a second function, `write-coach`, with the
+website's voice, prompt and schema (tests compare them with the website's
+source) and its 40-a-day allowance. Unlike the website, the phone sends the
+day as it sees it: meals logged a moment ago may still be on their way up.
+The note is kept on the day's `daily_logs` row, like the website's, and
+travels in the queue as a `set_coach` write.
+
+Each note carries the website's fingerprint of the day's totals
+(`lib/coach.ts`, SHA-1 to the byte). The website only rewrites a note whose
+fingerprint no longer matches the day, so a note written on the phone counts
+as current there too, and the reverse. Neither app spends a model call
+redoing the other's note. With no key, or no answer, the phone saves the
+website's template note (`lib/coach-template.ts`, copied by script), as the
+website does. With no signal it shows the template without saving it, and
+asks for a real note once back online.
+
+**Badges** are the website's rules (`lib/badges.ts`), checked after every
+log and queued as `unlock` writes (insert, ignore if held). The phone sees
+six weeks of days where the website sees a year. Every rule only gets easier
+with more history, so the phone can unlock a badge later than the website
+would, but never wrongly.
 
 ## Running it
 
 ```bash
-npm test           # 201 tests: the website's rules, the local database and
+npm test           # 221 tests: the website's rules, the local database and
                    # its queue against real SQLite (node:sqlite) and a fake
                    # server, the read-meal function, and the colour maths
 npm run typecheck  # app, then tests (which alone get Node's types)
@@ -161,9 +185,8 @@ The website's design, redrawn natively rather than approximated:
 
 ## What comes next
 
-1. **The coach note and achievements**, on the same function pattern.
-2. **The other tabs**: History, Progress, Insights and Profile, on the same
+1. **The other tabs**: History, Progress, Insights and Profile, on the same
    local database.
-3. **Native where the web struggled**: ML Kit for barcodes, push through FCM
+2. **Native where the web struggled**: ML Kit for barcodes, push through FCM
    and APNs.
-4. **Release**: EAS builds, including iOS from Windows.
+3. **Release**: EAS builds, including iOS from Windows.

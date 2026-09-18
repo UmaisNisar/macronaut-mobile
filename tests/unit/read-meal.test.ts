@@ -7,12 +7,12 @@ import { AiFoodAnalysis as AppAnalysis } from "@/lib/schemas";
 import { FOOD_PHOTO_SYSTEM, FOOD_SCHEMA, FOOD_SYSTEM } from "../../supabase/functions/_shared/prompts.ts";
 import {
   DAILY_LIMITS,
-  readMeal,
   usageDate,
   type Correction,
   type Settings,
   type Store,
-} from "../../supabase/functions/_shared/read-meal.ts";
+} from "../../supabase/functions/_shared/access.ts";
+import { readMeal } from "../../supabase/functions/_shared/read-meal.ts";
 import { AiFoodAnalysis as FnAnalysis } from "../../supabase/functions/_shared/schema.ts";
 import { openKey, vaultKey } from "../../supabase/functions/_shared/vault.ts";
 

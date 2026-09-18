@@ -11,6 +11,7 @@ import {
 import type { Iso } from "@/lib/date";
 import { dailyColumns, rollUp, targetsForDate } from "@/lib/rollup";
 import type {
+  AiCoachNote,
   DailyLog,
   FoodEntry,
   GoalSnapshot,
@@ -45,6 +46,7 @@ export type Pull = {
   window: Window;
   food: Row[];
   daily: Row[];
+  achievements: Row[];
 };
 
 type Stored = { row: string };
@@ -132,6 +134,15 @@ export async function applyPull(
       );
     }
 
+    await t.run("DELETE FROM achievements");
+    for (const a of pull.achievements) {
+      await t.run("INSERT OR REPLACE INTO achievements (key, unlocked_on, row) VALUES (?, ?, ?)", [
+        a.key,
+        a.unlocked_on,
+        JSON.stringify(a),
+      ]);
+    }
+
     // Meals and days are replaced inside the window only; older history the
     // phone already holds is left alone.
     const { start, end } = pull.window;
@@ -196,6 +207,15 @@ export async function readWeights(db: Db): Promise<WeightLog[]> {
   return rows.map((r) => toWeight(parse(r)));
 }
 
+export type Unlocked = { key: string; unlockedOn: Iso };
+
+export async function readAchievements(db: Db): Promise<Unlocked[]> {
+  const rows = await db.all<{ key: string; unlocked_on: string }>(
+    "SELECT key, unlocked_on FROM achievements ORDER BY unlocked_on, key",
+  );
+  return rows.map((r) => ({ key: r.key, unlockedOn: r.unlocked_on }));
+}
+
 /* ------------------------------------------------------------------ */
 /* Writes, and the queue that carries them to the server              */
 /* ------------------------------------------------------------------ */
@@ -203,13 +223,14 @@ export async function readWeights(db: Db): Promise<WeightLog[]> {
 /**
  * A write the server has not confirmed. `add_food` carries the whole row;
  * `delete_food` names the meal; `recompute_day` asks for that date's
- * `daily_logs` row to be rebuilt once the meals ahead of it have landed.
+ * `daily_logs` row to be rebuilt once the meals ahead of it have landed;
+ * `set_coach` puts a coach note on a day; `unlock` records a badge.
  * An `error` means the server refused it outright — retrying would only be
  * refused again — so it waits for the person rather than blocking the rest.
  */
 export type OutboxOp = {
   seq: number;
-  op: "add_food" | "delete_food" | "recompute_day";
+  op: "add_food" | "delete_food" | "recompute_day" | "set_coach" | "unlock";
   ref: string;
   payload: Row | null;
   error: string | null;
@@ -283,6 +304,78 @@ async function reapplyPending(t: RawDriver, at: string): Promise<void> {
     }
   }
   for (const d of dates) await recomputeLocalDay(t, d, at);
+  // After the rebuilds, which keep whatever note the server had: the phone's
+  // newer note goes back on top, and badges the server has not recorded yet.
+  for (const o of ops) {
+    if (o.op === "set_coach" && o.payload) await putCoach(t, o.payload);
+    else if (o.op === "unlock" && o.payload) await putAchievement(t, o.payload);
+  }
+}
+
+type CoachColumns = { log_date: Iso; coach: AiCoachNote; coach_generated_at: string; coach_signature: string };
+
+async function putCoach(t: RawDriver, c: Row): Promise<void> {
+  const [existing] = await t.all<Stored>("SELECT row FROM daily_logs WHERE log_date = ?", [c.log_date]);
+  if (!existing) return;
+  const row = {
+    ...parse(existing),
+    coach: c.coach,
+    coach_generated_at: c.coach_generated_at,
+    coach_signature: c.coach_signature,
+  };
+  await t.run("UPDATE daily_logs SET row = ? WHERE log_date = ?", [JSON.stringify(row), c.log_date]);
+}
+
+async function putAchievement(t: RawDriver, a: Row): Promise<void> {
+  await t.run("INSERT OR IGNORE INTO achievements (key, unlocked_on, row) VALUES (?, ?, ?)", [
+    a.key,
+    a.unlocked_on,
+    JSON.stringify(a),
+  ]);
+}
+
+/**
+ * Keep a coach note on a day: on the phone at once, and queued. Only the
+ * newest note for a date is worth sending, so an older unsent one is dropped.
+ */
+export async function saveCoach(
+  db: Db,
+  date: Iso,
+  note: AiCoachNote,
+  signature: string,
+  at: string,
+): Promise<void> {
+  const columns: CoachColumns = { log_date: date, coach: note, coach_generated_at: at, coach_signature: signature };
+  await db.tx(async (t) => {
+    // A day with meals but no row yet (meals written by something that did
+    // not roll the day up) gets one, here and on the server, ahead of the note.
+    const [existing] = await t.all<{ id: string }>("SELECT id FROM daily_logs WHERE log_date = ?", [date]);
+    if (!existing) {
+      await recomputeLocalDay(t, date, at);
+      await enqueueRecompute(t, date, at);
+    }
+    await putCoach(t, columns);
+    await t.run("DELETE FROM outbox WHERE op = 'set_coach' AND ref = ? AND error IS NULL", [date]);
+    await enqueue(t, "set_coach", date, columns, at);
+  });
+}
+
+/** Record badges newly earned; ones already held are left as they are. */
+export async function unlockAchievements(
+  db: Db,
+  owner: string,
+  keys: string[],
+  on: Iso,
+  at: string,
+): Promise<void> {
+  if (!keys.length) return;
+  await db.tx(async (t) => {
+    for (const key of keys) {
+      const row = { user_id: owner, key, unlocked_on: on };
+      await putAchievement(t, row);
+      await enqueue(t, "unlock", key, row, at);
+    }
+  });
 }
 
 /** Log meals: on the phone at once, and queued for the server. */
@@ -362,7 +455,7 @@ export type OutboxState = {
   refused: Map<string, string>;
   /** Everything still waiting, of any kind. */
   waiting: number;
-  /** Of those, the ones a person made: meals added or removed. */
+  /** Of those, the ones a person made: meals added or removed. Notes and badges are made again. */
   changes: number;
 };
 
@@ -380,6 +473,6 @@ export async function outboxState(db: Db): Promise<OutboxState> {
     unsynced,
     refused,
     waiting: live.length,
-    changes: live.filter((o) => o.op !== "recompute_day").length,
+    changes: live.filter((o) => o.op === "add_food" || o.op === "delete_food").length,
   };
 }

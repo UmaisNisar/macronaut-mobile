@@ -54,8 +54,8 @@
     "test": "vitest run",
     "typecheck": "tsc --noEmit && tsc --noEmit -p tests",
     "postinstall": "setup-skia-web public",
-    "functions:check": "npx --yes deno@2.9.6 check supabase/functions/read-meal/index.ts",
-    "functions:deploy": "npx --yes supabase@2.117.0 functions deploy read-meal --project-ref kseigysuhnueleuupovq --use-api"
+    "functions:check": "npx --yes deno@2.9.6 check supabase/functions/read-meal/index.ts supabase/functions/write-coach/index.ts",
+    "functions:deploy": "npx --yes supabase@2.117.0 functions deploy read-meal write-coach --project-ref kseigysuhnueleuupovq --use-api"
   },
   "private": true
 }

@@ -1,8 +1,9 @@
 import { FunctionsHttpError } from "@supabase/supabase-js";
 import { z } from "zod";
 
+import type { DailyCoachContext } from "@/lib/coach-template";
 import type { MealReading } from "@/lib/logging";
-import { AiFoodAnalysis } from "@/lib/schemas";
+import { AiCoachNote, AiFoodAnalysis } from "@/lib/schemas";
 import { supabase } from "@/lib/supabase/client";
 
 /**
@@ -35,10 +36,52 @@ const TEXT_TIMEOUT_MS = 20_000;
 const PHOTO_TIMEOUT_MS = 50_000;
 
 export async function readMeal(request: ReadRequest): Promise<MealReading | { error: string }> {
-  const { data, error } = await supabase.functions.invoke("read-meal", {
-    body: request,
-    timeout: request.kind === "photo" ? PHOTO_TIMEOUT_MS : TEXT_TIMEOUT_MS,
-  });
+  const answer = await call("read-meal", request, request.kind === "photo" ? PHOTO_TIMEOUT_MS : TEXT_TIMEOUT_MS);
+  if ("unreachable" in answer || "error" in answer) return answer;
+  const parsed = Reply.safeParse(answer.data);
+  return parsed.success ? parsed.data : { unreachable: true };
+}
+
+const CoachReply = z.union([
+  z.object({ ok: z.literal(true), note: AiCoachNote }),
+  z.object({ ok: z.literal(false), fallback: z.literal(true), keyIssue: z.enum(["missing", "refused"]).nullable() }),
+  z.object({ ok: z.literal(false), fallback: z.literal(false), message: z.string() }),
+]);
+export type CoachReply = z.infer<typeof CoachReply>;
+
+/** Today's note from the write-coach function (supabase/functions/write-coach). */
+export async function writeCoach(
+  context: DailyCoachContext,
+  today: string,
+): Promise<CoachReply | { unreachable: true } | { error: string }> {
+  const { targets } = context;
+  const body = {
+    today,
+    // Only the six numbers the prompt uses; the plan's other fields stay here.
+    context: {
+      ...context,
+      targets: {
+        calories: targets.calories,
+        protein: targets.protein,
+        carbs: targets.carbs,
+        fat: targets.fat,
+        fiber: targets.fiber,
+        sugar: targets.sugar,
+      },
+    },
+  };
+  const answer = await call("write-coach", body, TEXT_TIMEOUT_MS);
+  if ("unreachable" in answer || "error" in answer) return answer;
+  const parsed = CoachReply.safeParse(answer.data);
+  return parsed.success ? parsed.data : { unreachable: true };
+}
+
+async function call(
+  name: string,
+  body: object,
+  timeout: number,
+): Promise<{ data: unknown } | { unreachable: true } | { error: string }> {
+  const { data, error } = await supabase.functions.invoke(name, { body, timeout });
   if (error) {
     // The function answered, and said no: a bad request or a lapsed session
     // is worth saying; a server error is as good as no signal.
@@ -51,6 +94,5 @@ export async function readMeal(request: ReadRequest): Promise<MealReading | { er
     }
     return { unreachable: true };
   }
-  const parsed = Reply.safeParse(data);
-  return parsed.success ? parsed.data : { unreachable: true };
+  return { data };
 }

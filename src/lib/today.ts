@@ -1,3 +1,5 @@
+import { coachContext, coachIsStale, coachSignature } from "@/lib/coach";
+import { dailyTemplate, type DailyCoachContext } from "@/lib/coach-template";
 import type { Db } from "@/lib/db/driver";
 import {
   outboxState,
@@ -10,7 +12,7 @@ import {
 } from "@/lib/db/local";
 import { rankFrequentFoods, type FrequentFood } from "@/lib/db/store";
 import { addDays, type Iso } from "@/lib/date";
-import { sumMacros, targetsForDate } from "@/lib/rollup";
+import { rollUp, sumMacros, targetsForDate } from "@/lib/rollup";
 import {
   achievableWeeklyLoss,
   computeJourney,
@@ -20,6 +22,7 @@ import {
 } from "@/lib/nutrition";
 import { weekBudget, weightStats } from "@/lib/insights";
 import type {
+  AiCoachNote,
   DailyLog,
   FoodEntry,
   GoalSnapshot,
@@ -60,7 +63,26 @@ export type TodayScreen = TodayModel & {
   frequent: FrequentFood[];
   /** The meals `frequent` points at, to copy from. */
   recent: Map<string, FoodEntry>;
+  coach: TodayCoach;
 };
+
+/**
+ * The coach, as today stands. `note` is the one kept on the day's row, which
+ * may describe an earlier version of the day (`stale`); `context` and
+ * `signature` are what a new one would be written from and filed under, and
+ * `template` is the note the website writes without a model — shown when the
+ * phone has no signal to ask for a better one.
+ */
+export type TodayCoach =
+  | { hasEntries: false }
+  | {
+      hasEntries: true;
+      note: AiCoachNote | null;
+      stale: boolean;
+      signature: string;
+      context: DailyCoachContext;
+      template: AiCoachNote;
+    };
 
 export function buildToday(input: {
   profile: Profile;
@@ -132,20 +154,61 @@ export function buildToday(input: {
 
 /** Today from the phone's copy; null when there is no profile on it yet. */
 export async function loadToday(db: Db, today: Iso): Promise<TodayScreen | null> {
-  const [profile, goals, recentEntries, days, weights, outbox] = await Promise.all([
+  const [profile, goals, recentEntries, allDays, weights, outbox] = await Promise.all([
     readProfile(db),
     readGoals(db),
     readFood(db, addDays(today, -41), today),
-    readDaily(db, addDays(today, -13), today),
+    readDaily(db, addDays(today, -60), today),
     readWeights(db),
     outboxState(db),
   ]);
   if (!profile) return null;
   const entries = recentEntries.filter((e) => e.logDate === today);
+  const days = allDays.filter((d) => d.logDate >= addDays(today, -13));
   return {
     ...buildToday({ profile, goals, entries, days, weights, today }),
     outbox,
     frequent: rankFrequentFoods([...recentEntries].reverse(), 12),
     recent: new Map(recentEntries.map((e) => [e.id, e])),
+    coach: todayCoach({ profile, entries, days: allDays, weights, today, targets: targetsForDate(goals, profile, today) }),
+  };
+}
+
+/**
+ * Built from today's `daily_logs` row, which the phone keeps current as meals
+ * are logged — or, for meals that arrived without one, from the meals, the
+ * way the row would be rolled up.
+ */
+export function todayCoach(input: {
+  profile: Profile;
+  entries: FoodEntry[];
+  days: DailyLog[];
+  weights: WeightLog[];
+  today: Iso;
+  targets: Targets;
+}): TodayCoach {
+  const day: DailyLog | undefined =
+    input.days.find((d) => d.logDate === input.today) ??
+    (input.entries.length
+      ? {
+          id: "today",
+          userId: input.profile.id,
+          logDate: input.today,
+          targets: input.targets,
+          ...rollUp(input.entries, input.targets),
+          coach: null,
+          coachGeneratedAt: null,
+          coachSignature: null,
+        }
+      : undefined);
+  if (!day || day.entryCount === 0) return { hasEntries: false };
+  const context = coachContext({ ...input, date: input.today, day });
+  return {
+    hasEntries: true,
+    note: day.coach,
+    stale: coachIsStale(day),
+    signature: coachSignature(day.totals, day.entryCount),
+    context,
+    template: dailyTemplate(context),
   };
 }

@@ -62,3 +62,35 @@ export const ReadMealRequest = z.discriminatedUnion("kind", [
   }),
 ]);
 export type ReadMealRequest = z.infer<typeof ReadMealRequest>;
+
+const Grams = z.number().min(0).max(100_000);
+const MacrosIn = z.object({ calories: Grams, protein: Grams, carbs: Grams, fat: Grams, fiber: Grams, sugar: Grams });
+
+/** A day as the phone sees it — the website's DailyCoachContext, bounded. */
+export const WriteCoachRequest = z.object({
+  today: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  context: z.object({
+    dateLabel: z.string().min(1).max(40),
+    totals: MacrosIn,
+    targets: MacrosIn,
+    entryNames: z.array(z.string().max(200)).max(60),
+    score: z.number().min(0).max(100),
+    recentDays: z
+      .array(z.object({ label: z.string().max(40), calories: Grams, target: Grams, protein: Grams }))
+      .max(7),
+    streakDays: z.number().int().min(0).max(5000),
+    weightNoteKg: z.number().min(0).max(700).nullable(),
+    targetWeightKg: z.number().min(0).max(700),
+    weeklyLossKg: z.number().min(0).max(5),
+  }),
+});
+export type WriteCoachRequest = z.infer<typeof WriteCoachRequest>;
+
+/** The note's shape — the app's AiCoachNote. */
+export const AiCoachNote = z.object({
+  headline: z.string().min(1).max(90),
+  message: z.string().min(1).max(900),
+  tone: z.enum(["celebrate", "steady", "nudge", "care"]).catch("steady"),
+  nextMove: z.string().max(220).default(""),
+});
+export type AiCoachNote = z.infer<typeof AiCoachNote>;

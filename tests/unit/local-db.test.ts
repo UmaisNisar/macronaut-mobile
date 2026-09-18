@@ -94,6 +94,7 @@ function snapshot(over: Partial<Pull> = {}): Pull {
       foodRow("f2", TODAY, "Chicken Biryani", 720, 38, "13:00"),
     ],
     daily: [dayRow("d1", "2026-09-16", 1990), dayRow("d2", "2026-09-15", 2080)],
+    achievements: [],
     ...over,
   };
 }
@@ -288,6 +289,10 @@ describe("owners", () => {
   });
 });
 
+const unexpected = async (): Promise<never> => {
+  throw new Error("a pull should not write");
+};
+
 describe("pull", () => {
   function fakeRemote(overrides: Partial<Remote> = {}) {
     const asked: string[] = [];
@@ -304,6 +309,13 @@ describe("pull", () => {
         asked.push(`daily ${start}..${end}`);
         return s.daily;
       },
+      achievements: async () => s.achievements,
+      // A pull never writes.
+      insertFood: unexpected,
+      deleteFood: unexpected,
+      upsertDay: unexpected,
+      setCoach: unexpected,
+      unlock: unexpected,
       ...overrides,
     };
     return { remote, asked };

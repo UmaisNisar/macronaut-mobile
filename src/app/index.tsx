@@ -3,6 +3,7 @@ import { Redirect } from "expo-router";
 import { Alert, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
+import { CoachPanel } from "@/components/coach-panel";
 import { Composer } from "@/components/composer";
 import { EnergyJar } from "@/components/energy-jar";
 import { LogAgain } from "@/components/log-again";
@@ -22,7 +23,7 @@ import { Momo } from "@/components/momo";
 import { ScoreDial } from "@/components/score-dial";
 import { WeekBudgetCard } from "@/components/week-budget";
 import { useAuth } from "@/lib/auth";
-import { useLocal, useLocalData } from "@/lib/data/local-data";
+import { useLocal, useLocalData, type Badge, type LogResult } from "@/lib/data/local-data";
 import { longDayLabel, todayIso } from "@/lib/date";
 import { formatWeight } from "@/lib/nutrition";
 import { FONT, useTheme } from "@/lib/theme";
@@ -37,7 +38,8 @@ import { loadToday, type TodayScreen } from "@/lib/today";
  * greeting, the jar, the plate, the week.
  *
  * Logging writes to the phone first and shows at once; the sync behind the
- * screen carries it up. The coach and the weigh-in bar are still to come.
+ * screen carries it up. The coach note is written by the write-coach function
+ * and kept on the day like any other write. The weigh-in bar is still to come.
  */
 
 export default function Today() {
@@ -141,8 +143,17 @@ function confirmSignOut(outbox: { waiting: number; changes: number } | null, sig
 
 function Day({ data }: { data: TodayScreen }) {
   const p = useTheme();
-  const { status, logText, logPhoto, logAgain, remove, discardRefused } = useLocalData();
+  const { status, logText, logPhoto, logAgain, askCoach, remove, discardRefused } = useLocalData();
   const today = todayIso();
+  const [unlocked, setUnlocked] = useState<Badge[]>([]);
+  const celebrate = (badges: Badge[]) => {
+    if (badges.length) setUnlocked(badges);
+  };
+  const withBadges = async (pending: Promise<LogResult>) => {
+    const result = await pending;
+    if ("unlocked" in result) celebrate(result.unlocked);
+    return result;
+  };
   const refused = data.outbox.refused.size;
   const { totals, targets, entries, journey } = data;
   const count = entries.length;
@@ -191,16 +202,27 @@ function Day({ data }: { data: TodayScreen }) {
         </Sticker>
       ) : null}
 
+      {unlocked.length ? <Unlocked badges={unlocked} onClose={() => setUnlocked([])} /> : null}
+
       <View>
         <LogAgain
           foods={data.frequent}
           onRepeat={(food) => {
             const source = data.recent.get(food.entryId);
-            if (source) void logAgain(source, today);
+            if (source) void logAgain(source, today).then(celebrate);
           }}
         />
-        <Composer onLog={(text) => logText(text, today)} onPhoto={(image, note) => logPhoto(image, note, today)} />
+        <Composer
+          onLog={(text) => withBadges(logText(text, today))}
+          onPhoto={(image, note) => withBadges(logPhoto(image, note, today))}
+        />
       </View>
+
+      <CoachPanel
+        coach={data.coach}
+        offline={status === "offline"}
+        onAsk={(c) => askCoach(c.context, c.signature, today)}
+      />
 
       <Sticker>
         <StickerHeading
@@ -240,6 +262,27 @@ function Day({ data }: { data: TodayScreen }) {
   );
 }
 
+/** A badge earned by the meal just logged — the website's "Achievement unlocked!". */
+function Unlocked({ badges, onClose }: { badges: Badge[]; onClose: () => void }) {
+  const p = useTheme();
+  return (
+    <Sticker tint="sun" style={{ padding: 16 }} inset={false}>
+      <View style={styles.unlockedHead}>
+        <Label>Achievement unlocked! 🎉</Label>
+        <Pressable onPress={onClose} accessibilityRole="button" accessibilityLabel="Dismiss" hitSlop={10}>
+          <Text style={[styles.close, { color: p.inkSoft }]}>✕</Text>
+        </Pressable>
+      </View>
+      {badges.map((b) => (
+        <View key={b.key} style={styles.badgeRow}>
+          <Text style={styles.badgeEmoji}>{b.emoji}</Text>
+          <Text style={[styles.badgeName, { color: p.ink }]}>{b.name}</Text>
+        </View>
+      ))}
+    </Sticker>
+  );
+}
+
 /**
  * The page's shape before the first sync lands: the cards, empty and still.
  * Only ever seen once per install — after that the phone has a copy.
@@ -276,4 +319,9 @@ const styles = StyleSheet.create({
   journey: { fontFamily: FONT.bodySemi, fontSize: 14, marginTop: 2 },
   journeyPct: { fontFamily: FONT.display },
   journeyBar: { height: 10, borderRadius: 999, overflow: "hidden", marginTop: 8 },
+  unlockedHead: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 8 },
+  close: { fontFamily: FONT.bodyBold, fontSize: 14 },
+  badgeRow: { flexDirection: "row", alignItems: "center", gap: 10, marginTop: 4 },
+  badgeEmoji: { fontSize: 28 },
+  badgeName: { fontFamily: FONT.display, fontSize: 18 },
 });

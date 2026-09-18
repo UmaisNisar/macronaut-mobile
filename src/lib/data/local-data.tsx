@@ -21,10 +21,20 @@ import {
   discardFailed,
   forget,
   logFoods,
+  readAchievements,
+  readDaily,
+  readProfile,
+  readWeights,
+  saveCoach,
   syncedAt as readSyncedAt,
+  unlockAchievements,
 } from "@/lib/db/local";
+import { ACHIEVEMENT_BY_KEY } from "@/lib/achievements";
+import { earnedFrom } from "@/lib/badges";
+import { dailyTemplate, type DailyCoachContext } from "@/lib/coach-template";
+import { addDays } from "@/lib/date";
 import { entriesFromPhoto, entriesFromReading, repeatEntry, type Logged, type MealReading } from "@/lib/logging";
-import { readMeal } from "@/lib/data/reader";
+import { readMeal, writeCoach } from "@/lib/data/reader";
 import { toFood } from "@/lib/data/rows";
 import type { FoodEntry } from "@/lib/schemas";
 import { openLocalDb } from "@/lib/db/open";
@@ -57,8 +67,10 @@ import { supabase } from "@/lib/supabase/client";
 
 export type SyncStatus = "syncing" | "idle" | "offline";
 
-/** What was logged, and anything worth saying about how it was read. */
-export type LogResult = { added: FoodEntry[]; notice: string | null } | { error: string };
+export type Badge = { key: string; name: string; emoji: string };
+
+/** What was logged, anything worth saying about how it was read, and badges it earned. */
+export type LogResult = { added: FoodEntry[]; notice: string | null; unlocked: Badge[] } | { error: string };
 
 type LocalData = {
   /** Null until the database is open and belongs to the signed-in user. */
@@ -72,7 +84,13 @@ type LocalData = {
   logText: (text: string, date: string) => Promise<LogResult>;
   /** Log a photographed meal. Needs signal: there is no offline guess at pixels. */
   logPhoto: (imageBase64: string, note: string | undefined, date: string) => Promise<LogResult>;
-  logAgain: (entry: FoodEntry, date: string) => Promise<void>;
+  logAgain: (entry: FoodEntry, date: string) => Promise<Badge[]>;
+  /**
+   * Write today's coach note and keep it on the day. Null when there is a
+   * note (or the template, if the model had nothing); a message when the
+   * allowance is spent or the note could not be fetched.
+   */
+  askCoach: (context: DailyCoachContext, signature: string, date: string) => Promise<string | null>;
   remove: (entry: FoodEntry) => Promise<void>;
   /** Drop the writes the server refused, and the meals they carried. */
   discardRefused: () => Promise<void>;
@@ -214,16 +232,40 @@ export function LocalDataProvider({ children }: { children: ReactNode }) {
     void sync();
   }, [sync]);
 
+  /**
+   * Badges the record now earns and the phone has not recorded — the
+   * website's refreshAchievements, run after every log as it is there.
+   */
+  const refreshBadges = useCallback(async (): Promise<Badge[]> => {
+    if (!ready || !userId) return [];
+    const today = todayIso();
+    const [profile, days, weights, held] = await Promise.all([
+      readProfile(ready),
+      readDaily(ready, addDays(today, -365), today),
+      readWeights(ready),
+      readAchievements(ready),
+    ]);
+    if (!profile) return [];
+    const have = new Set(held.map((a) => a.key));
+    const fresh = earnedFrom({ days, weights, profile, today }).filter((k) => !have.has(k));
+    await unlockAchievements(ready, userId, fresh, today, new Date().toISOString());
+    return fresh.flatMap((key) => {
+      const def = ACHIEVEMENT_BY_KEY.get(key);
+      return def ? [{ key, name: def.name, emoji: def.emoji }] : [];
+    });
+  }, [ready, userId]);
+
   /** Save what a reading produced, or pass on why nothing was. */
   const save = useCallback(
     async (logged: Logged, now: string): Promise<LogResult> => {
       if ("error" in logged) return logged;
       if (!ready) return { error: NOT_READY };
       await logFoods(ready, logged.rows, now);
+      const unlocked = await refreshBadges();
       afterWrite();
-      return { added: logged.rows.map(toFood), notice: logged.notice };
+      return { added: logged.rows.map(toFood), notice: logged.notice, unlocked };
     },
-    [ready, afterWrite],
+    [ready, afterWrite, refreshBadges],
   );
 
   const logText = useCallback(
@@ -251,13 +293,31 @@ export function LocalDataProvider({ children }: { children: ReactNode }) {
   );
 
   const logAgain = useCallback(
-    async (entry: FoodEntry, date: string) => {
-      if (!ready || !userId) return;
+    async (entry: FoodEntry, date: string): Promise<Badge[]> => {
+      if (!ready || !userId) return [];
       const now = new Date().toISOString();
       await logFoods(ready, [repeatEntry(entry, { owner: userId, date, now, newId: randomUUID })], now);
+      const unlocked = await refreshBadges();
       afterWrite();
+      return unlocked;
     },
-    [ready, userId, afterWrite],
+    [ready, userId, afterWrite, refreshBadges],
+  );
+
+  const askCoach = useCallback(
+    async (context: DailyCoachContext, signature: string, date: string): Promise<string | null> => {
+      if (!ready) return NOT_READY;
+      const reply = await writeCoach(context, todayIso());
+      if ("error" in reply) return reply.error;
+      if ("unreachable" in reply) return "Momo couldn\u2019t reach the AI just now.";
+      if (!reply.ok && !reply.fallback) return reply.message;
+      // No key, or no answer: the website keeps its template note, so does this.
+      const note = reply.ok ? reply.note : dailyTemplate(context);
+      await saveCoach(ready, date, note, signature, new Date().toISOString());
+      afterWrite();
+      return null;
+    },
+    [ready, afterWrite],
   );
 
   const remove = useCallback(
@@ -284,6 +344,7 @@ export function LocalDataProvider({ children }: { children: ReactNode }) {
     logText,
     logPhoto,
     logAgain,
+    askCoach,
     remove,
     discardRefused,
   };

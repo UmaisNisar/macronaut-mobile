@@ -1,7 +1,14 @@
 import { generateJson } from "./gemini.ts";
 import { FOOD_PHOTO_SYSTEM, FOOD_SCHEMA, FOOD_SYSTEM } from "./prompts.ts";
 import { AiFoodAnalysis, type AiFoodItem, type ReadMealRequest } from "./schema.ts";
-import { openKey } from "./vault.ts";
+import {
+  resolveAccess,
+  usageDate,
+  withinBudget,
+  type Correction,
+  type Settings,
+  type Store,
+} from "./access.ts";
 
 /**
  * Reading a meal for the phone, by the website's rules.
@@ -17,38 +24,6 @@ import { openKey } from "./vault.ts";
  * case this function can do nothing about: no signal at all.
  */
 
-export type Settings = {
-  /** MACRONAUT_ENCRYPTION_KEY, already turned into a key. Null: saved keys cannot be opened. */
-  vault: CryptoKey | null;
-  /** GEMINI_API_KEY: the deployment's own key. */
-  serverKey: string;
-  /** MACRONAUT_AI_PRIORITY_EMAILS: who the server's key is for. */
-  priority: string[];
-  /** MACRONAUT_SHARE_SERVER_KEY: the server's key for everyone. */
-  shareServerKey: boolean;
-  models: string[];
-  globalDailyLimit: number;
-};
-
-export type Correction = {
-  nameKey: string;
-  name: string;
-  calories: number;
-  protein: number;
-  carbs: number;
-  fat: number;
-  fiber: number;
-  sugar: number;
-};
-
-/** The few reads and writes a reading needs, all made as the signed-in person. */
-export type Store = {
-  savedKey(): Promise<{ sealed: string; hint: string } | null>;
-  bumpUsage(kind: "food" | "photo", date: string): Promise<{ user: number; global: number }>;
-  corrections(): Promise<Correction[]>;
-  recordError(kind: string, message: string, detail: string | null): Promise<void>;
-};
-
 export type Reply =
   /** A reading from the model, ready to be saved as it stands. */
   | { ok: true; analysis: AiFoodAnalysis; notes: string[] }
@@ -59,76 +34,6 @@ export type Reply =
   | { ok: false; fallback: true; keyIssue: "missing" | "refused" | null; message: string }
   /** Refused outright — over the daily allowance. Nothing should be logged. */
   | { ok: false; fallback: false; message: string };
-
-/** Same thresholds as the website's AI_DAILY_LIMITS. */
-export const DAILY_LIMITS = { food: 80, photo: 25 } as const;
-const FRIENDLY = { food: "food logs", photo: "photo logs" } as const;
-
-export function isPriority(email: string | null, settings: Settings): boolean {
-  if (!email) return false;
-  const wanted = email.trim().toLowerCase();
-  return settings.priority.some((e) => e.toLowerCase() === wanted);
-}
-
-export type Access =
-  | { source: "own"; apiKey: string }
-  | { source: "server"; apiKey: string }
-  | { source: "none"; apiKey: null };
-
-/** A saved key wins over the server's, even for the owner — the website's rule. */
-export async function resolveAccess(
-  store: Store,
-  user: { id: string; email: string | null },
-  settings: Settings,
-): Promise<Access> {
-  let stored: { sealed: string; hint: string } | null = null;
-  try {
-    stored = await store.savedKey();
-  } catch (error) {
-    console.warn("[read-meal] could not load the saved Gemini key:", error);
-  }
-  if (stored && settings.vault) {
-    const apiKey = await openKey(stored.sealed, user.id, settings.vault);
-    if (apiKey) return { source: "own", apiKey };
-  }
-  if (settings.serverKey && (settings.shareServerKey || isPriority(user.email, settings))) {
-    return { source: "server", apiKey: settings.serverKey };
-  }
-  return { source: "none", apiKey: null };
-}
-
-/**
- * Count the call, then say whether it was allowed. Counted before the model
- * runs so a failing call cannot be retried for free; a broken counter lets
- * the call through rather than stopping someone logging lunch.
- */
-async function withinBudget(
-  store: Store,
-  user: { email: string | null },
-  kind: "food" | "photo",
-  date: string,
-  access: Access,
-  settings: Settings,
-): Promise<string | null> {
-  let counts: { user: number; global: number };
-  try {
-    counts = await store.bumpUsage(kind, date);
-  } catch (error) {
-    console.warn("[read-meal] could not record AI usage, allowing anyway:", error);
-    return null;
-  }
-  const limit = DAILY_LIMITS[kind];
-  if (counts.user > limit) {
-    return `That is ${limit} ${FRIENDLY[kind]} today, which is the daily limit. It resets tomorrow.`;
-  }
-  if (access.source === "server" && counts.global > settings.globalDailyLimit && !isPriority(user.email, settings)) {
-    return (
-      "Macronaut has used up its shared AI allowance for today. Add your " +
-      "own free Gemini key in You to keep going, or try again tomorrow."
-    );
-  }
-  return null;
-}
 
 /** When the macros and the calories disagree wildly, trust the macros. */
 export function reconcile(analysis: AiFoodAnalysis): AiFoodAnalysis {
@@ -181,17 +86,6 @@ export function applyCorrections(
     };
   });
   return { foods: applied, notes };
-}
-
-/**
- * The date the allowance is counted against. The phone says what day it is
- * where the person is; anything more than a day from the server's clock is
- * not believed, so a phone cannot spend tomorrow's allowance today.
- */
-export function usageDate(claimed: string, now: Date): string {
-  const utc = now.toISOString().slice(0, 10);
-  const gap = Math.abs(Date.parse(`${claimed}T00:00:00Z`) - Date.parse(`${utc}T00:00:00Z`));
-  return Number.isFinite(gap) && gap <= 86_400_000 ? claimed : utc;
 }
 
 export async function readMeal(

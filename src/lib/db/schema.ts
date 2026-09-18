@@ -63,6 +63,14 @@ const MIGRATIONS: string[] = [
   );
   CREATE INDEX outbox_by_ref ON outbox (ref);
   `,
+  // 3: badges earned, as the server's achievements rows.
+  `
+  CREATE TABLE achievements (
+    key          TEXT PRIMARY KEY,
+    unlocked_on  TEXT NOT NULL,
+    row          TEXT NOT NULL
+  );
+  `,
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS.length;
@@ -74,6 +82,7 @@ export const DATA_TABLES = [
   "food_entries",
   "daily_logs",
   "weight_logs",
+  "achievements",
   "meta",
   "outbox",
 ] as const;

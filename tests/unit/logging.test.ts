@@ -12,8 +12,11 @@ import {
   logFoods,
   outboxState,
   pendingOps,
+  readAchievements,
   readDaily,
   readFood,
+  saveCoach,
+  unlockAchievements,
 } from "@/lib/db/local";
 import { entriesFromText, repeatEntry } from "@/lib/logging";
 import { dailyColumns, rollUp, targetsForDate } from "@/lib/rollup";
@@ -247,7 +250,7 @@ describe("pulling while writes wait", () => {
     const window = syncWindow(TODAY);
     await applyPull(
       db,
-      { profile: profileRow, goals: [goalRow("g1", "2026-08-20")], weights: [], window, food: [], daily: [] },
+      { profile: profileRow, goals: [goalRow("g1", "2026-08-20")], weights: [], window, food: [], daily: [], achievements: [] },
       ME,
       AT,
     );
@@ -268,10 +271,82 @@ describe("pulling while writes wait", () => {
 
     await applyPull(
       db,
-      { profile: profileRow, goals: [], weights: [], window: syncWindow(TODAY), food: [website], daily: [] },
+      { profile: profileRow, goals: [], weights: [], window: syncWindow(TODAY), food: [website], daily: [], achievements: [] },
       ME,
       AT,
     );
     expect(await readFood(db, TODAY, TODAY)).toEqual([]);
+  });
+});
+
+describe("coach notes and badges travel like meals", () => {
+  const note = { headline: "Dialled in today", message: "Good day.", tone: "celebrate" as const, nextMove: "" };
+
+  it("a note is on the day at once, survives a pull, and lands on the server's row", async () => {
+    const { db, server } = await phone();
+    await logFoods(db, entriesFromText("a banana", ctx())!, AT);
+    server.state.offline = true;
+    await saveCoach(db, TODAY, note, "sig-1", AT);
+    expect((await readDaily(db, TODAY, TODAY))[0]).toMatchObject({ coach: note, coachSignature: "sig-1" });
+
+    // A pull from a server that has neither the meal nor the note keeps both.
+    server.state.offline = false;
+    await pull(db, server.remote, ME, TODAY, AT);
+    expect((await readDaily(db, TODAY, TODAY))[0]).toMatchObject({ coach: note, entryCount: 1 });
+
+    await push(db, server.remote, ME, AT);
+    expect(server.daily.get(TODAY)).toMatchObject({ coach: note, coach_signature: "sig-1", entry_count: 1 });
+    // And a later rebuild of the day keeps it, as the website's does.
+    await logFoods(db, entriesFromText("an apple", ctx())!, AT);
+    await push(db, server.remote, ME, AT);
+    expect(server.daily.get(TODAY)).toMatchObject({ coach: note, entry_count: 2 });
+  });
+
+  it("only the newest unsent note for a day is sent", async () => {
+    const { db, server } = await phone();
+    await logFoods(db, entriesFromText("a banana", ctx())!, AT);
+    await saveCoach(db, TODAY, note, "sig-1", AT);
+    await saveCoach(db, TODAY, { ...note, headline: "Second" }, "sig-2", AT);
+    expect((await pendingOps(db)).filter((o) => o.op === "set_coach")).toHaveLength(1);
+    await push(db, server.remote, ME, AT);
+    expect(server.daily.get(TODAY)).toMatchObject({ coach: { headline: "Second" }, coach_signature: "sig-2" });
+  });
+
+  it("notes and badges are not counted as changes someone would lose by signing out", async () => {
+    const { db } = await phone();
+    await logFoods(db, entriesFromText("a banana", ctx())!, AT);
+    await saveCoach(db, TODAY, note, "sig-1", AT);
+    await unlockAchievements(db, ME, ["ignition"], TODAY, AT);
+    const state = await outboxState(db);
+    expect([state.changes, state.waiting]).toEqual([1, 4]);
+  });
+
+  it("a badge is held on the phone, kept through a pull, and recorded once on the server", async () => {
+    const { db, server } = await phone();
+    server.state.offline = true;
+    await unlockAchievements(db, ME, ["ignition"], TODAY, AT);
+    server.state.offline = false;
+    await pull(db, server.remote, ME, TODAY, AT);
+    expect(await readAchievements(db)).toEqual([{ key: "ignition", unlockedOn: TODAY }]);
+
+    server.achievements.set("streak-3", { user_id: ME, key: "streak-3", unlocked_on: "2026-09-01" });
+    await unlockAchievements(db, ME, ["ignition"], TODAY, AT); // again: harmless
+    await push(db, server.remote, ME, AT);
+    await pull(db, server.remote, ME, TODAY, AT);
+    expect([...server.achievements.keys()].sort()).toEqual(["ignition", "streak-3"]);
+    expect((await readAchievements(db)).map((a) => a.key)).toEqual(["streak-3", "ignition"]);
+  });
+});
+
+describe("a note for a day whose meals came without a row", () => {
+  it("builds the row, here and on the server, ahead of the note", async () => {
+    const meal = { ...entriesFromText("a banana", ctx())![0], id: "from-elsewhere" };
+    const { db, server } = await phone([meal]);
+    expect(await readDaily(db, TODAY, TODAY)).toEqual([]);
+    await saveCoach(db, TODAY, { headline: "h", message: "m", tone: "steady", nextMove: "" }, "sig", AT);
+    expect((await readDaily(db, TODAY, TODAY))[0]).toMatchObject({ entryCount: 1, coachSignature: "sig" });
+    expect((await pendingOps(db)).map((o) => o.op)).toEqual(["recompute_day", "set_coach"]);
+    await push(db, server.remote, ME, AT);
+    expect(server.daily.get(TODAY)).toMatchObject({ entry_count: 1, coach_signature: "sig" });
   });
 });
