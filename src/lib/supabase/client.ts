@@ -16,8 +16,11 @@ import { Platform } from "react-native";
  * all. Persisting anything there would reach for `window` and crash the render,
  * so nothing is stored until there is somewhere to store it.
  *
- * `detectSessionInUrl` is off: that is for OAuth redirects landing back on a
- * web page, and a native app handles its own deep links.
+ * Sign-in uses PKCE: the code Google's round trip hands back is worthless
+ * without a secret this device made when it started, so a code that lands
+ * somewhere else cannot be spent. In the browser build `detectSessionInUrl`
+ * trades that code for a session when the page comes back from Google; a
+ * phone gets it from the auth sheet instead (see `lib/auth`).
  */
 
 const url = process.env.EXPO_PUBLIC_SUPABASE_URL ?? "";
@@ -32,6 +35,7 @@ export const supabase = createClient(url, anonKey, {
     storage: Platform.OS === "web" ? undefined : AsyncStorage,
     persistSession: inBrowser || Platform.OS !== "web",
     autoRefreshToken: inBrowser || Platform.OS !== "web",
-    detectSessionInUrl: false,
+    detectSessionInUrl: Platform.OS === "web" && inBrowser,
+    flowType: "pkce",
   },
 });

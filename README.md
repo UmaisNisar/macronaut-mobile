@@ -78,6 +78,15 @@ in development, and it starts from `index.web.tsx`, which loads CanvasKit
 (Skia as WebAssembly) before the app renders. `npm install` copies
 `canvaskit.wasm` into `public/`; phones never use either.
 
+## Signing in
+
+Google first, as on the website, then email and password. Both use PKCE, so
+the code a sign-in hands back is useless without a secret the device made
+when it started. The browser build is sent back to `http://localhost:8081`;
+a phone to `macronautmobile://auth`, or an `exp://` link under Expo Go. All
+three are on the Supabase project's redirect allow list beside the website's
+own; `exp://**` should come off it once the app ships as a real build.
+
 ## How it looks
 
 The website's design, redrawn natively rather than approximated:
