@@ -36,7 +36,7 @@ const MEAL_CUES: { cue: RegExp; meal: MealSlot }[] = [
   { cue: /\bdrank|drink|sipped\b/, meal: "drink" },
 ];
 
-function normalise(text: string): string {
+export function normalise(text: string): string {
   return text
     .toLowerCase()
     .replace(/[’']/g, "")
@@ -46,14 +46,14 @@ function normalise(text: string): string {
 }
 
 /** Break free text into one clause per plausible food mention. */
-function splitClauses(text: string): string[] {
+export function splitClauses(text: string): string[] {
   return text
     .split(/[.;\n]|,| and | then | also | plus | followed by | with /gi)
     .map((c) => c.trim())
     .filter((c) => c.length > 1);
 }
 
-function detectMeal(clause: string, carried: MealSlot | null): MealSlot | null {
+export function detectMeal(clause: string, carried: MealSlot | null): MealSlot | null {
   for (const { cue, meal } of MEAL_CUES) if (cue.test(clause)) return meal;
   return carried;
 }

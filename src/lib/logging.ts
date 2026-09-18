@@ -1,4 +1,5 @@
 import { estimateFromText } from "@/lib/ai/estimator";
+import { recallFromHistory } from "@/lib/ai/remembered";
 import type { Row } from "@/lib/data/rows";
 import type { Iso } from "@/lib/date";
 import { foodKey } from "@/lib/db/store";
@@ -96,10 +97,34 @@ const NOTHING_IN_TEXT = "No food could be identified in that. Try naming the dis
  * the reason is simply that no key was ever added (the timeline's GUESS tag
  * says that already; repeating it on every log would be nagging).
  */
-export function entriesFromReading(text: string, reading: MealReading, ctx: NewRowContext): Logged {
+export function entriesFromReading(
+  text: string,
+  reading: MealReading,
+  ctx: NewRowContext,
+  /** Meals already on the phone: offline, your own readings come before the table. */
+  history: FoodEntry[] = [],
+): Logged {
   const trimmed = text.trim();
   if ("unreachable" in reading || !reading.ok) {
     if (!("unreachable" in reading) && !reading.fallback) return { error: reading.message };
+    const recalled = recallFromHistory(trimmed, history);
+    if (recalled.found.length) {
+      const copies = recalled.found.map(({ entry, meal }, i) => ({
+        ...repeatEntry(entry, { ...ctx, now: after(ctx.now, i) }),
+        meal,
+        raw_input: trimmed,
+      }));
+      const guessed = recalled.rest
+        ? (entriesFromText(recalled.rest, { ...ctx, now: after(ctx.now, copies.length) }) ?? []).map((r) => ({ ...r, raw_input: trimmed }))
+        : [];
+      const names = recalled.found.map((f) => f.entry.name).join(", ");
+      return {
+        rows: [...copies, ...guessed],
+        notice: guessed.length
+          ? `No AI just now, so Momo used your own numbers for ${names} and guessed the rest from its food table.`
+          : `No AI just now, so Momo used your own numbers for ${names} from before.`,
+      };
+    }
     const rows = entriesFromText(trimmed, ctx);
     if (!rows) return { error: "No food could be picked out of that. Try naming the dish and a rough amount." };
     const notice =

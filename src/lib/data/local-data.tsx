@@ -25,6 +25,7 @@ import {
   logFoods,
   readAchievements,
   readDaily,
+  readFood,
   readProfile,
   readWeights,
   saveCoach,
@@ -370,7 +371,9 @@ export function LocalDataProvider({ children }: { children: ReactNode }) {
         status === "offline" ? { unreachable: true } : await readMeal({ kind: "text", text, today: todayIso() });
       if ("error" in reading) return reading;
       const now = new Date().toISOString();
-      return save(entriesFromReading(text, reading, { owner: userId, date, now, newId: randomUUID }), now);
+      // Only needed when the model did not answer: your own earlier readings.
+      const history = "unreachable" in reading || !reading.ok ? await readFood(ready, addDays(todayIso(), -180), todayIso()) : [];
+      return save(entriesFromReading(text, reading, { owner: userId, date, now, newId: randomUUID }, history), now);
     },
     [ready, userId, status, save],
   );
