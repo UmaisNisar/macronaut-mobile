@@ -5,6 +5,7 @@ import * as WebBrowser from "expo-web-browser";
 import type { Session } from "@supabase/supabase-js";
 
 import { CredentialsInput } from "@/lib/schemas";
+import { unregisterPush } from "@/lib/push";
 import { supabase } from "@/lib/supabase/client";
 
 /**
@@ -100,6 +101,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       return exchangeError ? exchangeError.message : null;
     },
     async signOut() {
+      // The push address goes first: once signed out, the server will not
+      // let this phone remove it.
+      await unregisterPush().catch(() => undefined);
       await supabase.auth.signOut();
     },
   };

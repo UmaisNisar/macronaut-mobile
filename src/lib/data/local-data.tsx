@@ -62,6 +62,7 @@ import { askToNotify, canNotify, notificationsSupported } from "@/lib/notify";
 import { refreshSurfaces } from "@/lib/data/surfaces";
 import { startBackgroundSync, stopBackgroundSync } from "@/lib/background";
 import { importWeighIns } from "@/lib/health";
+import { registerForPush } from "@/lib/push";
 import { onDataChanged } from "@/lib/data/changes";
 import { dismissFailedPhotos, drainPhotos, queuePhoto, readPhotoQueue } from "@/lib/photo-queue";
 import { accountCall, readMeal, writeCoach, writeReport, writeWeightCoach, type KeyStatus } from "@/lib/data/reader";
@@ -317,6 +318,7 @@ export function LocalDataProvider({ children }: { children: ReactNode }) {
       setRevision((r) => r + 1);
       void sync();
       void startBackgroundSync().catch(() => undefined);
+      void registerForPush(userId).catch(() => undefined);
     })();
     return () => {
       live = false;
@@ -742,9 +744,11 @@ export function LocalDataProvider({ children }: { children: ReactNode }) {
       }
       await setReminder(ready, hour, Intl.DateTimeFormat().resolvedOptions().timeZone ?? null, new Date().toISOString());
       afterWrite();
+      // Allowed just now, perhaps: the server's pushes can reach this phone too.
+      if (hour !== null && userId) void registerForPush(userId).catch(() => undefined);
       return null;
     },
-    [ready, afterWrite],
+    [ready, userId, afterWrite],
   );
 
   // What shows outside the app follows the account: the nudges are booked
