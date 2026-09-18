@@ -224,10 +224,62 @@ there is no account to be offline with yet. The phone then pulls them down.
   JSON, food and weight as CSV), built on the phone from the server's full
   history and handed to the share sheet.
 
+## Beyond the website
+
+What a phone can do that a web page cannot. All of it needs a development
+or store build — Expo Go has none of these native modules — and each piece
+asks `lib/native.ts` first and quietly stays away where it is missing, so
+Expo Go and the browser build carry on as before.
+
+- **Edit, move, repeat, swipe** (`components/meal-sheet.tsx`): a tap on a
+  meal opens what can be done to it. Editing is the website's pencil — the
+  meal becomes `manual`, and a `food_corrections` row makes the next reading
+  of that food use your numbers. Swipe left to remove. Changes travel as
+  `update_food` and `save_correction` in the queue.
+- **Offline, your own readings first** (`lib/ai/remembered.ts`): with no AI
+  to ask, a meal you have logged before comes back with the numbers it had,
+  and only what is new is guessed from the food table.
+- **Say it** (`components/voice-button.tsx`): a microphone in the composer
+  (expo-speech-recognition). The words land in the field; you still send.
+- **Background sync** (`lib/background.ts`, `data/headless.ts`): the system
+  wakes the app every so often and a sync runs with no screen — writes up,
+  offline photos read, the account down, nudges, widgets and Health updated.
+- **Widgets** (`widgets/`): calories left, the jar as a bar, and protein.
+  iOS through expo-widgets (small, medium and three lock-screen sizes), with
+  a timeline that resets at midnight; Android through
+  react-native-android-widget, redrawn every half hour from the last saved
+  numbers. The iOS layout is sent to its extension as source text, so it
+  cannot import anything or use backslashes.
+- **Apple Health and Health Connect** (`lib/health/`): off until switched on
+  in You. Weigh-ins from a scale come in as ordinary weigh-ins, never over
+  one you typed; each day's calories and protein go out as one record per
+  day, replaced as the day changes.
+- **Answer the nudge** (`lib/replies.ts`): the evening nudge has a reply box;
+  what is typed is logged with no screen and confirmed without numbers.
+- **Share to Macronaut, quick actions, Siri**: a photo shared from another
+  app is read as a meal; shared words land in the composer. A long press on
+  the icon offers Log, Snap and Scan. On iOS, You explains the two-step
+  Shortcut (Dictate Text, then Open URL `macronautmobile://log?text=`) behind
+  "Hey Siri, log to Macronaut". The log link (`app/log.tsx`) is the one way
+  in for all of them.
+- **Server pushes** (`supabase/functions/phone-push`): the week's review on
+  Monday at 9am local, and a protein heads-up on a logged day running short,
+  to people who turned the nudge on; never a number. An hourly pg_cron job
+  beside the website's calls the function with a secret kept in
+  `private.settings`; `supabase/migrations/20260918000000_phone_push.sql`
+  made the table and the job, applied to the shared project from here
+  rather than the website's migrations. Phones register an Expo push token,
+  which needs the project's EAS id (`eas init`), so until the first build
+  there are no tokens and nothing is sent.
+
+```bash
+npm run functions:deploy:push   # phone-push, without JWT checks (the cron job sends a secret)
+```
+
 ## Running it
 
 ```bash
-npm test           # 289 tests: the website's rules, the local database and
+npm test           # 341 tests: the website's rules, the local database and
                    # its queue against real SQLite (node:sqlite) and a fake
                    # server, the read-meal function, and the colour maths
 npm run typecheck  # app, then tests (which alone get Node's types)
@@ -271,6 +323,10 @@ The website's design, redrawn natively rather than approximated:
 
 ## What comes next
 
-Everything the website does is on the phone. Left: **release** — EAS
-builds, including iOS from Windows, Sign in with Apple, and taking `exp://**`
-off the auth redirect list.
+Everything the website does is on the phone, and more. Left: **release** —
+`eas init` (which also lets phones get push tokens), EAS builds including
+iOS from Windows, Sign in with Apple, and taking `exp://**` off the auth
+redirect list. The bundle id and Android package are
+`com.umaisnisar.macronaut`, a placeholder until then. None of the native
+features above has run on a device yet: the first development build is
+where they are tried for real.
