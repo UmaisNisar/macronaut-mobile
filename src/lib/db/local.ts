@@ -13,6 +13,7 @@ import { computeTargets, round } from "@/lib/nutrition";
 import { dailyColumns, rollUp, targetsForDate } from "@/lib/rollup";
 import type {
   AiCoachNote,
+  AiPeriodReport,
   AiWeightNote,
   DailyLog,
   FoodEntry,
@@ -54,6 +55,8 @@ export type Pull = {
   dailyWindow?: Window;
   daily: Row[];
   achievements: Row[];
+  /** At most one per period; left out by callers that do not fetch them. */
+  reports?: Row[];
 };
 
 type Stored = { row: string };
@@ -148,6 +151,11 @@ export async function applyPull(
         a.unlocked_on,
         JSON.stringify(a),
       ]);
+    }
+
+    if (pull.reports) {
+      await t.run("DELETE FROM ai_reports");
+      for (const r of pull.reports) await putReport(t, r);
     }
 
     // Meals and days are replaced inside the window only; older history the
@@ -338,7 +346,8 @@ export type OutboxOp = {
     | "delete_weight"
     | "set_weight_coach"
     | "patch_profile"
-    | "upsert_goal";
+    | "upsert_goal"
+    | "save_report";
   ref: string;
   payload: Row | null;
   error: string | null;
@@ -426,6 +435,7 @@ async function reapplyPending(t: RawDriver, at: string): Promise<void> {
   for (const o of ops) {
     if (o.op === "set_coach" && o.payload) await putCoach(t, o.payload);
     else if (o.op === "unlock" && o.payload) await putAchievement(t, o.payload);
+    else if (o.op === "save_report" && o.payload) await putReport(t, o.payload);
   }
 }
 
@@ -605,6 +615,41 @@ export async function saveCoach(
     await putCoach(t, columns);
     await t.run("DELETE FROM outbox WHERE op = 'set_coach' AND ref = ? AND error IS NULL", [date]);
     await enqueue(t, "set_coach", date, columns, at);
+  });
+}
+
+async function putReport(t: RawDriver, r: Row): Promise<void> {
+  await t.run("INSERT OR REPLACE INTO ai_reports (period, signature, row) VALUES (?, ?, ?)", [
+    r.period,
+    r.signature,
+    JSON.stringify(r),
+  ]);
+}
+
+/** The review kept for a period, if it was written for the numbers as they are now. */
+export async function readReport(db: Db, period: string, signature: string): Promise<AiPeriodReport | null> {
+  const rows = await db.all<Stored>("SELECT row FROM ai_reports WHERE period = ? AND signature = ?", [period, signature]);
+  return rows[0] ? (parse(rows[0]).report as AiPeriodReport) : null;
+}
+
+/** Keep a review: on the phone at once, and queued. One per period, as on the server. */
+export async function saveReport(
+  db: Db,
+  input: { owner: string; period: string; periodStart: Iso; periodEnd: Iso; signature: string; report: AiPeriodReport },
+  at: string,
+): Promise<void> {
+  // The owner goes with it: row-level security checks the row names its sender.
+  const row = {
+    user_id: input.owner,
+    period: input.period,
+    period_start: input.periodStart,
+    period_end: input.periodEnd,
+    signature: input.signature,
+    report: input.report,
+  };
+  await db.tx(async (t) => {
+    await putReport(t, row);
+    await enqueueLatest(t, "save_report", input.period, row, at);
   });
 }
 

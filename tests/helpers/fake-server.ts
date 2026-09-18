@@ -18,6 +18,7 @@ export function fakeServer(seed: {
   const profile: Row = { ...seed.profile };
   const goals = new Map<string, Row>(seed.goals.map((g) => [g.effective_from, g]));
   const weights = new Map<string, Row>((seed.weights ?? []).map((w) => [w.logged_on, w]));
+  const reports = new Map<string, Row>();
   let made = 0;
   const food = new Map<string, Row>((seed.food ?? []).map((r) => [r.id, r]));
   const achievements = new Map<string, Row>((seed.achievements ?? []).map((r) => [r.key, r]));
@@ -41,6 +42,11 @@ export function fakeServer(seed: {
     }
   }
 
+  /** Row-level security: a new row must name its owner, or it is refused. */
+  function owned(row: Row, what: string) {
+    if (!row.user_id) throw new RemoteError(`new row violates row-level security policy for table "${what}"`, true);
+  }
+
   const byDate = (start: string, end: string) =>
     [...food.values()]
       .filter((r) => r.log_date >= start && r.log_date <= end)
@@ -62,6 +68,7 @@ export function fakeServer(seed: {
     // Upserts on a unique date keep the row's own id, as Postgres does.
     async upsertWeight(row) {
       gate(`weight ${row.logged_on}`);
+      owned(row, "weight_logs");
       const before = weights.get(row.logged_on);
       weights.set(row.logged_on, { ...before, ...row, id: before?.id ?? `srv-w-${++made}`, created_at: before?.created_at ?? "2026-09-18T00:00:00Z" });
     },
@@ -80,6 +87,7 @@ export function fakeServer(seed: {
     },
     async upsertGoal(row) {
       gate(`goal ${row.effective_from}`);
+      owned(row, "goal_snapshots");
       const before = goals.get(row.effective_from);
       goals.set(row.effective_from, { ...before, ...row, id: before?.id ?? `srv-g-${++made}`, created_at: before?.created_at ?? "2026-09-18T00:00:00Z" });
     },
@@ -93,6 +101,7 @@ export function fakeServer(seed: {
     },
     async insertFood(row) {
       gate(`insert ${row.name}`);
+      owned(row, "food_entries");
       if (state.reject.has(row.name)) {
         throw new RemoteError('new row violates check constraint "food_entries_meal_check"', true);
       }
@@ -104,6 +113,7 @@ export function fakeServer(seed: {
     },
     async upsertDay(row) {
       gate(`day ${row.log_date}`);
+      owned(row, "daily_logs");
       const before = daily.get(row.log_date);
       // Columns left out of an upsert keep their values, as in Postgres.
       daily.set(row.log_date, { id: before?.id ?? `server-${row.log_date}`, coach: null, ...before, ...row });
@@ -122,11 +132,21 @@ export function fakeServer(seed: {
       gate(`search ${term}`);
       return [...food.values()].filter((r) => r.name.toLowerCase().includes(term.toLowerCase()));
     },
+    async reports() {
+      gate("reports");
+      return [...reports.values()];
+    },
+    async saveReport(row) {
+      gate(`report ${row.period}`);
+      owned(row, "ai_reports");
+      reports.set(row.period, row);
+    },
     async unlock(row) {
       gate(`unlock ${row.key}`);
+      owned(row, "achievements");
       if (!achievements.has(row.key)) achievements.set(row.key, row);
     },
   };
 
-  return { remote, food, daily, achievements, weights, goals, profile, calls, state };
+  return { remote, food, daily, achievements, weights, goals, profile, reports, calls, state };
 }

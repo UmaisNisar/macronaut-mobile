@@ -28,6 +28,7 @@ import {
   readProfile,
   readWeights,
   saveCoach,
+  saveReport,
   saveWeightCoach,
   searchFood,
   syncedAt as readSyncedAt,
@@ -35,12 +36,12 @@ import {
 } from "@/lib/db/local";
 import { ACHIEVEMENT_BY_KEY } from "@/lib/achievements";
 import { earnedFrom } from "@/lib/badges";
-import { dailyTemplate, weightTemplate, type DailyCoachContext } from "@/lib/coach-template";
+import { dailyTemplate, reportTemplate, weightTemplate, type DailyCoachContext, type ReportContext } from "@/lib/coach-template";
 import { weightCoachContext } from "@/lib/coach";
 import type { AiWeightNote } from "@/lib/schemas";
 import { addDays } from "@/lib/date";
 import { entriesFromPhoto, entriesFromReading, repeatEntry, type Logged, type MealReading } from "@/lib/logging";
-import { readMeal, writeCoach, writeWeightCoach } from "@/lib/data/reader";
+import { readMeal, writeCoach, writeReport, writeWeightCoach } from "@/lib/data/reader";
 import { toFood } from "@/lib/data/rows";
 import type { FoodEntry } from "@/lib/schemas";
 import { openLocalDb } from "@/lib/db/open";
@@ -112,6 +113,11 @@ type LocalData = {
   /** Momo's reaction to a weigh-in, kept with it; the template when the model has nothing. */
   askWeightCoach: (date: string) => Promise<AiWeightNote | null>;
   removeWeight: (date: string) => Promise<void>;
+  /**
+   * Write the review for a period and keep it. Null when there is one;
+   * a message when the allowance is spent or there is no signal.
+   */
+  writeRecap: (input: { context: ReportContext; signature: string; periodStart: string; today: string }) => Promise<string | null>;
 };
 
 const Ctx = createContext<LocalData | null>(null);
@@ -414,6 +420,33 @@ export function LocalDataProvider({ children }: { children: ReactNode }) {
     [ready, status, afterWrite],
   );
 
+  const writeRecap = useCallback(
+    async (input: { context: ReportContext; signature: string; periodStart: string; today: string }): Promise<string | null> => {
+      if (!ready || !userId) return NOT_READY;
+      const reply = await writeReport(input.context, input.today);
+      if ("error" in reply) return reply.error;
+      if ("unreachable" in reply) return "Momo couldn’t reach the AI just now. Try again once you’re back online.";
+      if (!reply.ok && !reply.fallback) return reply.message;
+      // No key, or no answer: the website keeps its template review, so does this.
+      const report = reply.ok ? reply.note : reportTemplate(input.context);
+      await saveReport(
+        ready,
+        {
+          owner: userId,
+          period: input.context.period,
+          periodStart: input.periodStart,
+          periodEnd: input.today,
+          signature: input.signature,
+          report,
+        },
+        new Date().toISOString(),
+      );
+      afterWrite();
+      return null;
+    },
+    [ready, userId, afterWrite],
+  );
+
   const removeWeight = useCallback(
     async (date: string) => {
       if (!ready) return;
@@ -446,6 +479,7 @@ export function LocalDataProvider({ children }: { children: ReactNode }) {
     logWeight,
     askWeightCoach,
     removeWeight,
+    writeRecap,
   };
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

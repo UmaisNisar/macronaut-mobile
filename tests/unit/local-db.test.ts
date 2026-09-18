@@ -322,6 +322,8 @@ describe("pull", () => {
       setWeightCoach: unexpected,
       patchProfile: unexpected,
       upsertGoal: unexpected,
+      reports: async () => [],
+      saveReport: unexpected,
       ...overrides,
     };
     return { remote, asked };

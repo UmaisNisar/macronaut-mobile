@@ -15,7 +15,9 @@ import {
   readAchievements,
   readDaily,
   readFood,
+  readReport,
   saveCoach,
+  saveReport,
   unlockAchievements,
 } from "@/lib/db/local";
 import { entriesFromText, repeatEntry } from "@/lib/logging";
@@ -348,5 +350,24 @@ describe("a note for a day whose meals came without a row", () => {
     expect((await pendingOps(db)).map((o) => o.op)).toEqual(["recompute_day", "set_coach"]);
     await push(db, server.remote, ME, AT);
     expect(server.daily.get(TODAY)).toMatchObject({ entry_count: 1, coach_signature: "sig" });
+  });
+});
+
+describe("recaps travel like everything else", () => {
+  const report = { title: "Steady as it goes", summary: "Fine.", wins: ["a"], improvements: ["b"], mission: "c", grade: "B" as const };
+
+  it("a recap is on the phone at once, survives a pull, and replaces the period's last one on the server", async () => {
+    const { db, server } = await phone();
+    server.state.offline = true;
+    await saveReport(db, { owner: ME, period: "7d", periodStart: "2026-09-12", periodEnd: TODAY, signature: "sig", report }, AT);
+    expect(await readReport(db, "7d", "sig")).toEqual(report);
+    expect(await readReport(db, "7d", "other")).toBeNull();
+    server.state.offline = false;
+    await pull(db, server.remote, ME, TODAY, AT);
+    expect(await readReport(db, "7d", "sig")).toEqual(report);
+    await push(db, server.remote, ME, AT);
+    expect(server.reports.get("7d")).toMatchObject({ user_id: ME, signature: "sig", report, period_start: "2026-09-12" });
+    await pull(db, server.remote, ME, TODAY, AT);
+    expect(await readReport(db, "7d", "sig")).toEqual(report);
   });
 });

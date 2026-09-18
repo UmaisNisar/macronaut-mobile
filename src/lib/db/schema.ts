@@ -71,6 +71,14 @@ const MIGRATIONS: string[] = [
     row          TEXT NOT NULL
   );
   `,
+  // 4: Momo's period reviews, one per period, as the server's ai_reports rows.
+  `
+  CREATE TABLE ai_reports (
+    period     TEXT PRIMARY KEY,
+    signature  TEXT NOT NULL,
+    row        TEXT NOT NULL
+  );
+  `,
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS.length;
@@ -83,6 +91,7 @@ export const DATA_TABLES = [
   "daily_logs",
   "weight_logs",
   "achievements",
+  "ai_reports",
   "meta",
   "outbox",
 ] as const;

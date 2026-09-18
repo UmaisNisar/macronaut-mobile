@@ -46,6 +46,9 @@ export type Remote = {
   patchProfile(columns: Row): Promise<void>;
   /** A plan by the day it starts; one per day, so this replaces any other. */
   upsertGoal(row: Row): Promise<void>;
+  reports(): Promise<Row[]>;
+  /** A period review; one per period, so this replaces the last. */
+  saveReport(row: Row): Promise<void>;
 };
 
 /**
@@ -96,15 +99,16 @@ export async function pull(
 ): Promise<boolean> {
   const window = syncWindow(today);
   const dailyWindow = { start: addDays(today, -(DAILY_DAYS - 1)), end: today };
-  const [profile, goals, weights, food, daily, achievements] = await Promise.all([
+  const [profile, goals, weights, food, daily, achievements, reports] = await Promise.all([
     remote.profile(),
     remote.goals(),
     remote.weights(),
     remote.food(window.start, window.end),
     remote.daily(dailyWindow.start, dailyWindow.end),
     remote.achievements(),
+    remote.reports(),
   ]);
-  return applyPull(db, { profile, goals, weights, window, dailyWindow, food, daily, achievements }, owner, now);
+  return applyPull(db, { profile, goals, weights, window, dailyWindow, food, daily, achievements, reports }, owner, now);
 }
 
 /** The days the calendar shows for a month: the month, and a week either side. */
@@ -178,6 +182,8 @@ export async function push(
         await remote.patchProfile(op.payload);
       } else if (op.op === "upsert_goal" && op.payload) {
         await remote.upsertGoal(op.payload);
+      } else if (op.op === "save_report" && op.payload) {
+        await remote.saveReport(op.payload);
       }
       await ack(db, op.seq);
       sent += 1;

@@ -1,5 +1,6 @@
 import { round } from "@/lib/nutrition";
-import type { AiCoachNote, AiWeightNote, Macros, Targets } from "@/lib/schemas";
+import type { PeriodStats } from "@/lib/insights";
+import type { AiCoachNote, AiPeriodReport, AiWeightNote, DailyLog, Macros, ReportPeriod, Targets } from "@/lib/schemas";
 
 /*
  * The coach note written without a model — the website's own template
@@ -152,5 +153,65 @@ export function weightTemplate(c: WeightCoachContext): AiWeightNote {
     message: `${c.newWeightKg} kg, roughly level with your last reading. Flat stretches are normal — bodies do not lose weight on a smooth line. ${lost > 0 ? `You are ${lost} kg down from your starting weight.` : "The important thing is that the readings keep coming."}`,
     tone: "steady",
     trendVerdict: "flat",
+  };
+}
+
+export type ReportContext = {
+  period: ReportPeriod;
+  current: PeriodStats;
+  previous: PeriodStats;
+  days: DailyLog[];
+  weightStart: number | null;
+  weightEnd: number | null;
+  targetWeightKg: number;
+  weeklyLossKg: number;
+};
+
+export function reportTemplate(c: ReportContext): AiPeriodReport {
+  const s = c.current;
+  const p = c.previous;
+  const calDelta = round(s.avgCalories - p.avgCalories);
+  const proteinDelta = round(s.avgProtein - p.avgProtein);
+  const sparse = s.daysLogged < Math.max(3, s.totalDays * 0.4);
+
+  const wins: string[] = [];
+  if (s.onTargetDays > 0)
+    wins.push(`Inside the calorie band on ${s.onTargetDays} of ${s.totalDays} days`);
+  if (proteinDelta > 5)
+    wins.push(`Protein up ${proteinDelta} g a day on the previous period`);
+  if (calDelta < -50)
+    wins.push(`Average intake down ${Math.abs(calDelta)} kcal a day`);
+  if (s.daysLogged >= s.totalDays * 0.8)
+    wins.push(`Logged ${s.daysLogged} of ${s.totalDays} days`);
+  if (!wins.length) wins.push(`${s.daysLogged} days logged — the habit is forming`);
+
+  const improvements: string[] = [];
+  if (s.avgFiber < 20) improvements.push(`Fiber averaged ${s.avgFiber} g — aim closer to 25 g`);
+  if (proteinDelta < -5) improvements.push(`Protein slipped ${Math.abs(proteinDelta)} g a day`);
+  if (s.daysLogged < s.totalDays)
+    improvements.push(`${s.totalDays - s.daysLogged} unlogged day(s) leave gaps in the picture`);
+  if (!improvements.length) improvements.push("Keep the calorie spikes off the weekend");
+
+  const weightLine =
+    c.weightStart !== null && c.weightEnd !== null
+      ? ` Weight moved from ${c.weightStart} kg to ${c.weightEnd} kg.`
+      : "";
+
+  return {
+    title: sparse
+      ? "A partial picture"
+      : calDelta < -50 || proteinDelta > 5
+        ? "Moving in the right direction"
+        : "Steady as it goes",
+    summary: sparse
+      ? `You logged ${s.daysLogged} of ${s.totalDays} days, so treat this as a sketch rather than a verdict. On the days you did log, you averaged ${s.avgCalories} calories against a ${s.avgTarget} target and ${s.avgProtein} g of protein.${weightLine} More logged days would make this genuinely useful.`
+      : `You averaged ${s.avgCalories} calories a day against a ${s.avgTarget} target, with ${s.avgProtein} g of protein. Compared with the previous ${p.totalDays} days that is ${calDelta === 0 ? "flat" : `${Math.abs(calDelta)} kcal ${calDelta < 0 ? "lower" : "higher"}`} and ${proteinDelta === 0 ? "level" : `${Math.abs(proteinDelta)} g of protein ${proteinDelta > 0 ? "higher" : "lower"}`}. You stayed inside the calorie band on ${s.onTargetDays} days.${weightLine}`,
+    wins: wins.slice(0, 4),
+    improvements: improvements.slice(0, 3),
+    mission:
+      proteinDelta <= 0 || s.avgProtein < 100
+        ? `Hit your protein target on 5 of the next ${Math.min(7, s.totalDays)} days.`
+        : `Log every day for the next ${Math.min(7, s.totalDays)} days, even the messy ones.`,
+    grade: sparse ? "C" : calDelta < -50 && proteinDelta >= 0 ? "A" : "B",
   };
 }

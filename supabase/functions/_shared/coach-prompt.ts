@@ -5,6 +5,33 @@
 
 type Macros = { calories: number; protein: number; carbs: number; fat: number; fiber: number; sugar: number };
 type Targets = Macros;
+/** The parts of the app's types the report prompt reads. */
+type ReportPeriod = "7d" | "14d" | "30d";
+type PeriodStats = {
+  startIso: string;
+  endIso: string;
+  totalDays: number;
+  daysLogged: number;
+  avgCalories: number;
+  avgTarget: number;
+  avgProtein: number;
+  avgCarbs: number;
+  avgFat: number;
+  avgFiber: number;
+  avgSugar: number;
+  avgSugarTarget: number;
+  daysOverSugar: number;
+  avgScore: number;
+  onTargetDays: number;
+  consistency: number;
+};
+type DailyLog = {
+  logDate: string;
+  entryCount: number;
+  score: number;
+  totals: { calories: number; protein: number };
+  targets: { calories: number };
+};
 const round = (n: number, dp = 0) => Math.round(n * 10 ** dp) / 10 ** dp;
 
 const pct = (a: number, b: number) => (b > 0 ? Math.round((a / b) * 100) : 0);
@@ -87,4 +114,58 @@ Intended rate: ${c.weeklyLossKg} kg/week
 Total readings logged: ${c.totalReadings}
 
 React to this reading.`;
+}
+
+export type ReportContext = {
+  period: ReportPeriod;
+  current: PeriodStats;
+  previous: PeriodStats;
+  days: DailyLog[];
+  weightStart: number | null;
+  weightEnd: number | null;
+  targetWeightKg: number;
+  weeklyLossKg: number;
+};
+
+const PERIOD_LABEL: Record<ReportPeriod, string> = {
+  "7d": "last 7 days",
+  "14d": "last 14 days",
+  "30d": "last 30 days",
+};
+
+export function reportPrompt(c: ReportContext): string {
+  const skeleton = c.days
+    .slice(-30)
+    .map(
+      (d) =>
+        `${d.logDate}: ${d.entryCount === 0 ? "not logged" : `${Math.round(d.totals.calories)}/${d.targets.calories} kcal, ${Math.round(d.totals.protein)} g protein, score ${d.score}`}`,
+    )
+    .join("\n");
+
+  const block = (label: string, s: PeriodStats) =>
+    `${label} (${s.startIso} to ${s.endIso})
+  days logged: ${s.daysLogged} of ${s.totalDays}
+  avg calories: ${s.avgCalories} (avg target ${s.avgTarget})
+  avg protein: ${s.avgProtein} g
+  avg carbs: ${s.avgCarbs} g | avg fat: ${s.avgFat} g | avg fiber: ${s.avgFiber} g
+  avg sugar: ${s.avgSugar} g against a ${s.avgSugarTarget} g ceiling, over it on ${s.daysOverSugar} day(s)
+  avg daily score: ${s.avgScore}
+  days inside calorie band: ${s.onTargetDays}
+  consistency: ${Math.round(s.consistency * 100)}%`;
+
+  return `PERIOD: ${PERIOD_LABEL[c.period]}
+
+${block("CURRENT", c.current)}
+
+${block("PREVIOUS PERIOD OF EQUAL LENGTH", c.previous)}
+
+WEIGHT
+  start of period: ${c.weightStart !== null ? `${c.weightStart} kg` : "no reading"}
+  end of period: ${c.weightEnd !== null ? `${c.weightEnd} kg` : "no reading"}
+  target: ${c.targetWeightKg} kg at ${c.weeklyLossKg} kg/week
+
+DAY BY DAY
+${skeleton}
+
+Write the review.`;
 }

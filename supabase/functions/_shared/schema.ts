@@ -108,8 +108,65 @@ const WeightCoachRequest = z.object({
   }),
 });
 
-export const WriteCoachRequest = z.union([WeightCoachRequest, DailyCoachRequest]);
+const Num = z.number().min(-100_000).max(100_000);
+const Stats = z.object({
+  startIso: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  endIso: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  totalDays: z.number().int().min(1).max(60),
+  daysLogged: z.number().int().min(0).max(60),
+  avgCalories: Num,
+  avgTarget: Num,
+  avgProtein: Num,
+  avgCarbs: Num,
+  avgFat: Num,
+  avgFiber: Num,
+  avgSugar: Num,
+  avgSugarTarget: Num,
+  daysOverSugar: z.number().int().min(0).max(60),
+  avgScore: Num,
+  onTargetDays: z.number().int().min(0).max(60),
+  consistency: z.number().min(0).max(1),
+});
+
+/** A period to review — the website's ReportContext, bounded to what the prompt reads. */
+const ReportRequest = z.object({
+  kind: z.literal("report"),
+  today: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  context: z.object({
+    period: z.enum(["7d", "14d", "30d"]),
+    current: Stats,
+    previous: Stats,
+    days: z
+      .array(
+        z.object({
+          logDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+          entryCount: z.number().int().min(0).max(500),
+          score: z.number().min(0).max(100),
+          totals: z.object({ calories: Num, protein: Num }),
+          targets: z.object({ calories: Num }),
+        }),
+      )
+      .max(31),
+    weightStart: z.number().min(0).max(700).nullable(),
+    weightEnd: z.number().min(0).max(700).nullable(),
+    targetWeightKg: z.number().min(0).max(700),
+    weeklyLossKg: z.number().min(0).max(5),
+  }),
+});
+
+export const WriteCoachRequest = z.union([WeightCoachRequest, ReportRequest, DailyCoachRequest]);
 export type WriteCoachRequest = z.infer<typeof WriteCoachRequest>;
+
+/** A period review's shape — the app's AiPeriodReport. */
+export const AiPeriodReport = z.object({
+  title: z.string().min(1).max(90),
+  summary: z.string().min(1).max(1400),
+  wins: z.array(z.string().max(200)).max(6).default([]),
+  improvements: z.array(z.string().max(200)).max(6).default([]),
+  mission: z.string().max(260).default(""),
+  grade: z.enum(["A", "B", "C", "D"]).catch("B"),
+});
+export type AiPeriodReport = z.infer<typeof AiPeriodReport>;
 
 /** A weigh-in note's shape — the app's AiWeightNote. */
 export const AiWeightNote = z.object({

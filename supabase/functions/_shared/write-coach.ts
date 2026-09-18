@@ -1,8 +1,8 @@
 import { resolveAccess, usageDate, withinBudget, type Settings, type Store } from "./access.ts";
-import { dailyPrompt, weightPrompt } from "./coach-prompt.ts";
+import { dailyPrompt, reportPrompt, weightPrompt } from "./coach-prompt.ts";
 import { generateJson } from "./gemini.ts";
-import { COACH_SCHEMA, DAILY_COACH_SYSTEM, WEIGHT_COACH_SYSTEM, WEIGHT_SCHEMA } from "./prompts.ts";
-import { AiCoachNote, AiWeightNote, type WriteCoachRequest } from "./schema.ts";
+import { COACH_SCHEMA, DAILY_COACH_SYSTEM, REPORT_SCHEMA, REPORT_SYSTEM, WEIGHT_COACH_SYSTEM, WEIGHT_SCHEMA } from "./prompts.ts";
+import { AiCoachNote, AiPeriodReport, AiWeightNote, type WriteCoachRequest } from "./schema.ts";
 
 /**
  * A coach note, by the website's rules: today's (ensureDailyCoachAction and
@@ -19,8 +19,10 @@ import { AiCoachNote, AiWeightNote, type WriteCoachRequest } from "./schema.ts";
  * itself, so it can do the same with no signal at all.
  */
 
+type Note = AiCoachNote | AiWeightNote | AiPeriodReport;
+
 export type CoachReply =
-  | { ok: true; note: AiCoachNote | AiWeightNote }
+  | { ok: true; note: Note }
   | { ok: false; fallback: true; keyIssue: "missing" | "refused" | null }
   | { ok: false; fallback: false; message: string };
 
@@ -32,15 +34,29 @@ export async function writeCoach(
   now = new Date(),
 ): Promise<CoachReply> {
   const access = await resolveAccess(store, user, settings);
-  const refused = await withinBudget(store, user, "coach", usageDate(request.today, now), access, settings);
+  // A review is metered as a report, as on the website; notes as coaching.
+  const kind = request.kind === "report" ? "report" : "coach";
+  const refused = await withinBudget(store, user, kind, usageDate(request.today, now), access, settings);
   if (refused) return { ok: false, fallback: false, message: refused };
   if (!access.apiKey) return { ok: false, fallback: true, keyIssue: "missing" };
 
   // Both are ensureDailyCoachAction / ensureWeightCoachAction's calls: the
   // same settings, a different prompt and shape.
   const result =
-    request.kind === "weight"
-      ? await generateJson<AiCoachNote | AiWeightNote>({
+    request.kind === "report"
+      ? await generateJson<Note>({
+          apiKey: access.apiKey,
+          models: settings.models,
+          system: REPORT_SYSTEM,
+          prompt: reportPrompt(request.context),
+          schema: REPORT_SCHEMA,
+          validator: AiPeriodReport,
+          temperature: 0.7,
+          maxOutputTokens: 1600,
+          thinkingBudget: 512,
+        })
+      : request.kind === "weight"
+      ? await generateJson<Note>({
           apiKey: access.apiKey,
           models: settings.models,
           system: WEIGHT_COACH_SYSTEM,
@@ -51,7 +67,7 @@ export async function writeCoach(
           maxOutputTokens: 900,
           thinkingBudget: 0,
         })
-      : await generateJson<AiCoachNote | AiWeightNote>({
+      : await generateJson<Note>({
           apiKey: access.apiKey,
           models: settings.models,
           system: DAILY_COACH_SYSTEM,

@@ -245,3 +245,45 @@ export const WEIGHT_SCHEMA: GeminiSchema = {
   required: ["headline", "message", "trendVerdict", "tone"],
   propertyOrdering: ["headline", "message", "trendVerdict", "tone"],
 };
+
+export const REPORT_SYSTEM = `${VOICE}
+
+Your job: write a period review (7, 14 or 30 days). This is the piece the user reads to answer one question: "am I actually improving?"
+
+You get per-period aggregates and the equivalent aggregates for the immediately preceding period of the same length, plus weight movement and a day-by-day skeleton.
+
+Structure:
+- title: 3–6 words naming the period's character, e.g. "Your most consistent week yet". Not a date range.
+- summary: 3–5 sentences. Answer the improvement question directly and early. Compare against the previous period using the real deltas. Name the single biggest driver of the result.
+- wins: 2–4 bullet fragments. Each must cite a real number from the data.
+- improvements: 1–3 bullet fragments. Framed as adjustments, never as faults.
+- mission: one concrete, measurable goal for the next period. Must be achievable given what the data shows. Example shape: "Hit 130 g protein on 5 of the next 7 days."
+- grade: A when clearly improving and consistent, B when steady, C when drifting, D when the data shows little engagement. Grade the *behaviour*, never the person.
+
+Hard rules:
+- If logging was sparse, say the picture is partial before drawing conclusions from it.
+- Do not invent trends from two data points.
+- Weight moves slowly. A 0.3 kg change over a week is noise; do not celebrate or mourn it.
+
+Return JSON only.`;
+
+export const REPORT_SCHEMA: GeminiSchema = {
+  type: "OBJECT",
+  properties: {
+    title: { type: "STRING" },
+    summary: { type: "STRING" },
+    wins: { type: "ARRAY", items: { type: "STRING" } },
+    improvements: { type: "ARRAY", items: { type: "STRING" } },
+    mission: { type: "STRING" },
+    grade: { type: "STRING", enum: ["A", "B", "C", "D"] },
+  },
+  required: ["title", "summary", "wins", "improvements", "mission", "grade"],
+  propertyOrdering: [
+    "title",
+    "summary",
+    "wins",
+    "improvements",
+    "mission",
+    "grade",
+  ],
+};

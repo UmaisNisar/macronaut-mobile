@@ -44,14 +44,14 @@ describe.skipIf(!existsSync(WEBSITE))("the copied coach code is still the websit
   const template = readFileSync("src/lib/coach-template.ts", "utf8").replace(/\r\n/g, "\n");
   const prompt = readFileSync("supabase/functions/_shared/coach-prompt.ts", "utf8").replace(/\r\n/g, "\n");
 
-  it.each(["function dailyBase", "function withSugar", "function dailyTemplate", "function weightTemplate"])(
+  it.each(["function dailyBase", "function withSugar", "function dailyTemplate", "function weightTemplate", "function reportTemplate"])(
     "template: %s",
     (name) => {
       expect(block(template, name)).toBe(block(website, name));
     },
   );
 
-  it.each(["function dailyPrompt", "function weightPrompt"])("prompt: %s", (name) => {
+  it.each(["function dailyPrompt", "function weightPrompt", "function reportPrompt"])("prompt: %s", (name) => {
     expect(block(prompt, name)).toBe(block(website, name));
   });
 });
@@ -220,7 +220,7 @@ describe("badges", () => {
 const WEBSITE_PROMPTS = "C:/Users/umais/source/repos/macronaut/src/lib/ai/prompts.ts";
 
 describe.skipIf(!existsSync(WEBSITE_PROMPTS))("the coach's instructions are still the website's", async () => {
-  const { COACH_SCHEMA, VOICE, WEIGHT_COACH_SYSTEM, WEIGHT_SCHEMA } = await import(
+  const { COACH_SCHEMA, REPORT_SCHEMA, REPORT_SYSTEM, VOICE, WEIGHT_COACH_SYSTEM, WEIGHT_SCHEMA } = await import(
     "../../supabase/functions/_shared/prompts.ts"
   );
   const source = existsSync(WEBSITE_PROMPTS) ? readFileSync(WEBSITE_PROMPTS, "utf8").replace(/\r\n/g, "\n") : "";
@@ -234,14 +234,47 @@ describe.skipIf(!existsSync(WEBSITE_PROMPTS))("the coach's instructions are stil
     expect(VOICE).toBe(literal("VOICE"));
     expect(DAILY_COACH_SYSTEM).toBe(literal("DAILY_COACH_SYSTEM"));
     expect(WEIGHT_COACH_SYSTEM).toBe(literal("WEIGHT_COACH_SYSTEM"));
+    expect(REPORT_SYSTEM).toBe(literal("REPORT_SYSTEM"));
   });
 
   it.each([
     ["COACH_SCHEMA", COACH_SCHEMA],
     ["WEIGHT_SCHEMA", WEIGHT_SCHEMA],
+    ["REPORT_SCHEMA", REPORT_SCHEMA],
   ] as const)("%s", (name, ours) => {
     const start = source.indexOf(`export const ${name}`);
     const body = source.slice(source.indexOf("{", start), source.indexOf("\n};", start) + 2);
     expect(ours).toEqual(new Function(`return (${body});`)());
+  });
+});
+
+describe("period reviews", () => {
+  it("are filed under the website's fingerprint", async () => {
+    const { reportSignature } = await import("@/lib/recap");
+    const stats = (daysLogged: number, avgCalories: number) =>
+      ({ daysLogged, avgCalories, avgProtein: 112, onTargetDays: 4 }) as never;
+    const website = createHash("sha1").update(["7d", "2026-09-18", 6, 1980, 112, 4, 2100].join("|")).digest("hex").slice(0, 16);
+    expect(reportSignature("7d", "2026-09-18", stats(6, 1980), stats(5, 2100))).toBe(website);
+  });
+
+  it("the function counts one as a report, not a coaching note", async () => {
+    const { s, bumps } = store();
+    const period = {
+      startIso: "2026-09-12", endIso: "2026-09-18", totalDays: 7, daysLogged: 5, avgCalories: 1900, avgTarget: 2126,
+      avgProtein: 110, avgCarbs: 200, avgFat: 60, avgFiber: 22, avgSugar: 40, avgSugarTarget: 53, daysOverSugar: 1,
+      avgScore: 70, onTargetDays: 3, consistency: 0.43,
+    };
+    const reply = await writeCoach(
+      {
+        kind: "report",
+        today: "2026-09-18",
+        context: { period: "7d", current: period, previous: period, days: [], weightStart: null, weightEnd: null, targetWeightKg: 82, weeklyLossKg: 0.5 },
+      },
+      { id: "x", email: "someone@example.com" },
+      s,
+      await settings(),
+    );
+    expect(reply).toEqual({ ok: false, fallback: true, keyIssue: "missing" });
+    expect(bumps).toEqual(["report"]);
   });
 });

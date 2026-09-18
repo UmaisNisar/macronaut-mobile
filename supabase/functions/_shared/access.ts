@@ -39,8 +39,8 @@ export type Store = {
 };
 
 /** Same thresholds as the website's AI_DAILY_LIMITS. */
-export const DAILY_LIMITS = { food: 80, photo: 25, coach: 40 } as const;
-const FRIENDLY = { food: "food logs", photo: "photo logs", coach: "coaching notes" } as const;
+export const DAILY_LIMITS = { food: 80, photo: 25, coach: 40, report: 10 } as const;
+const FRIENDLY = { food: "food logs", photo: "photo logs", coach: "coaching notes", report: "reports" } as const;
 export type AiKind = keyof typeof DAILY_LIMITS;
 
 export function isPriority(email: string | null, settings: Settings): boolean {

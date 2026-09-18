@@ -1,9 +1,9 @@
 import { FunctionsHttpError } from "@supabase/supabase-js";
 import { z } from "zod";
 
-import type { DailyCoachContext, WeightCoachContext } from "@/lib/coach-template";
+import type { DailyCoachContext, ReportContext, WeightCoachContext } from "@/lib/coach-template";
 import type { MealReading } from "@/lib/logging";
-import { AiCoachNote, AiFoodAnalysis, AiWeightNote } from "@/lib/schemas";
+import { AiCoachNote, AiFoodAnalysis, AiPeriodReport, AiWeightNote } from "@/lib/schemas";
 import { supabase } from "@/lib/supabase/client";
 
 /**
@@ -55,6 +55,42 @@ const WeightReply = z.union([
   z.object({ ok: z.literal(false), fallback: z.literal(false), message: z.string() }),
 ]);
 export type WeightReply = z.infer<typeof WeightReply>;
+
+const ReportReply = z.union([
+  z.object({ ok: z.literal(true), note: AiPeriodReport }),
+  z.object({ ok: z.literal(false), fallback: z.literal(true), keyIssue: z.enum(["missing", "refused"]).nullable() }),
+  z.object({ ok: z.literal(false), fallback: z.literal(false), message: z.string() }),
+]);
+export type ReportReply = z.infer<typeof ReportReply>;
+
+/** A period review from the same function. Only what the prompt reads is sent. */
+export async function writeReport(
+  context: ReportContext,
+  today: string,
+): Promise<ReportReply | { unreachable: true } | { error: string }> {
+  const stats = ({ bestDay: _b, hardestDay: _h, ...rest }: ReportContext["current"]) => rest;
+  const body = {
+    kind: "report",
+    today,
+    context: {
+      ...context,
+      current: stats(context.current),
+      previous: stats(context.previous),
+      days: context.days.slice(-30).map((d) => ({
+        logDate: d.logDate,
+        entryCount: d.entryCount,
+        score: d.score,
+        totals: { calories: d.totals.calories, protein: d.totals.protein },
+        targets: { calories: d.targets.calories },
+      })),
+    },
+  };
+  // A review thinks for a moment before answering, so it gets longer.
+  const answer = await call("write-coach", body, 45_000);
+  if ("unreachable" in answer || "error" in answer) return answer;
+  const parsed = ReportReply.safeParse(answer.data);
+  return parsed.success ? parsed.data : { unreachable: true };
+}
 
 /** Momo's reaction to a weigh-in, from the same function. */
 export async function writeWeightCoach(

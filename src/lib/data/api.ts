@@ -141,6 +141,17 @@ export const remote: Remote = {
     if (error) fail("save your plan", error, status);
   },
 
+  async reports() {
+    const { data, error } = await supabase.from("ai_reports").select("period, period_start, period_end, signature, report");
+    if (error) fail("load your recaps", error);
+    return (data ?? []) as Row[];
+  },
+
+  async saveReport(row) {
+    const { error, status } = await supabase.from("ai_reports").upsert(row, { onConflict: "user_id,period" });
+    if (error) fail("save a recap", error, status);
+  },
+
   async upsertDay(row) {
     const { error, status } = await supabase
       .from("daily_logs")
