@@ -70,7 +70,7 @@ export function Composer({
    * keyboard up, the camera open, or the scanner open. A new `at` starts it
    * again; the same one does not.
    */
-  start?: { with: "type" | "photo" | "scan"; at: number };
+  start?: { with: "type" | "photo" | "scan"; at: number; text?: string };
 }) {
   const p = useTheme();
   const [text, setText] = useState("");
@@ -85,6 +85,7 @@ export function Composer({
 
   useEffect(() => {
     if (!start) return;
+    if (start.text) setText(start.text);
     if (start.with === "type") setTimeout(() => input.current?.focus(), 350);
     else if (start.with === "photo") void photo();
     else if (onBarcode) setScanAt(start.at);

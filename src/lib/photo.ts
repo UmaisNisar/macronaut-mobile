@@ -45,10 +45,25 @@ export async function snapMeal(): Promise<Snap> {
   if (picked.canceled || !picked.assets[0]) return null;
 
   const { uri, width, height } = picked.assets[0];
+  return prepareImage(uri, width, height);
+}
+
+/**
+ * Any image by its address — the camera's, or one shared from another app —
+ * made ready to send. Sizes that are not known are read from the image.
+ */
+export async function prepareImage(uri: string, width?: number | null, height?: number | null): Promise<Snap> {
   try {
+    let w = width ?? 0;
+    let h = height ?? 0;
+    if (!w || !h) {
+      const probe = await ImageManipulator.manipulate(uri).renderAsync();
+      w = probe.width;
+      h = probe.height;
+    }
     const context = ImageManipulator.manipulate(uri);
-    const scale = Math.min(1, LONGEST_SIDE / Math.max(width || LONGEST_SIDE, height || LONGEST_SIDE));
-    if (scale < 1) context.resize(width >= height ? { width: Math.round(width * scale) } : { height: Math.round(height * scale) });
+    const scale = Math.min(1, LONGEST_SIDE / Math.max(w || LONGEST_SIDE, h || LONGEST_SIDE));
+    if (scale < 1) context.resize(w >= h ? { width: Math.round(w * scale) } : { height: Math.round(h * scale) });
     const image = await context.renderAsync();
     const saved = await image.saveAsync({ format: SaveFormat.JPEG, compress: 0.72, base64: true });
     if (!saved.base64) return { problem: "That image could not be opened." };

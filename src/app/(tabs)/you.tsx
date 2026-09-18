@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Pressable, StyleSheet, Switch, Text, View } from "react-native";
+import { Platform, Pressable, StyleSheet, Switch, Text, View } from "react-native";
 
 import { KeyForm } from "@/components/key-form";
 import { Chevron, Label, SmallButton, Squiggle, Sticker, StickerHeading } from "@/components/kit";
@@ -163,6 +163,7 @@ function SwitchedOn({ outbox, reminderHour }: { outbox: { waiting: number; chang
       </View>
       <Reminders hour={reminderHour} />
       {healthName ? <HealthLink name={healthName} /> : null}
+      {Platform.OS === "ios" ? <SiriTip /> : null}
       <Hiccups />
       <ExportData />
       <Squiggle />
@@ -294,6 +295,32 @@ function HealthSwitch({ label, hint, value, disabled, onChange }: { label: strin
         thumbColor="#fff"
       />
     </View>
+  );
+}
+
+/**
+ * "Hey Siri, log to Macronaut": a two-step Shortcut the person makes once,
+ * dictating the meal and opening the log link with it (app/log.tsx).
+ */
+function SiriTip() {
+  const p = useTheme();
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <Squiggle />
+      <Pressable onPress={() => setOpen((o) => !o)} accessibilityRole="button" accessibilityState={{ expanded: open }} style={styles.siriHead}>
+        <Text style={[styles.keyTitle, { color: p.ink, marginBottom: 0 }]}>Log with Siri</Text>
+        <Chevron direction={open ? "up" : "down"} color={p.inkSoft} />
+      </Pressable>
+      {open ? (
+        <Text selectable style={[styles.small, { color: p.inkSoft, marginTop: 8 }]}>
+          In the Shortcuts app, make a new shortcut with two actions: <Text style={{ fontFamily: FONT.bodyBold }}>Dictate Text</Text>, then{" "}
+          <Text style={{ fontFamily: FONT.bodyBold }}>Open URL</Text> with{" "}
+          <Text style={{ fontFamily: FONT.bodyBold, color: p.ink }}>macronautmobile://log?text=</Text> followed by the Dictated Text. Name it
+          “Log to Macronaut”. Then say “Hey Siri, log to Macronaut” and tell Momo what you ate.
+        </Text>
+      ) : null}
+    </>
   );
 }
 
@@ -450,6 +477,7 @@ function DataCard() {
 }
 
 const styles = StyleSheet.create({
+  siriHead: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingVertical: 4 },
   switchRow: { flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 8 },
   switchLabel: { fontFamily: FONT.bodyBold, fontSize: 15 },
   header: { flexDirection: "row", alignItems: "center", gap: 12, marginTop: -8 },

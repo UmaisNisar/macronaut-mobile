@@ -125,22 +125,24 @@ export default function Today() {
 
 /**
  * A request to start logging at once, from a widget, a quick action or a
- * link: `/?compose=type|photo|scan&at=<time>`. Each request carries the time
+ * link: `/?compose=type|photo|scan&at=<time>`, and `&text=` for words to put
+ * in the composer (something shared from another app). Each request carries the time
  * it was made and is taken once, so coming back to Today later — with the
  * same address still behind it — does not start it again. (Clearing the
  * address instead redraws the screen from scratch, which undid the start.)
  */
 let lastStart = "";
-function useStartRequest(): { with: "type" | "photo" | "scan"; at: number } | undefined {
-  const { compose, at } = useLocalSearchParams<{ compose?: string; at?: string }>();
-  const [start, setStart] = useState<{ with: "type" | "photo" | "scan"; at: number } | undefined>();
+type StartRequest = { with: "type" | "photo" | "scan"; at: number; text?: string };
+function useStartRequest(): StartRequest | undefined {
+  const { compose, at, text } = useLocalSearchParams<{ compose?: string; at?: string; text?: string }>();
+  const [start, setStart] = useState<StartRequest | undefined>();
   useEffect(() => {
     if (compose !== "type" && compose !== "photo" && compose !== "scan") return;
     const id = `${compose}@${at ?? ""}`;
     if (id === lastStart) return;
     lastStart = id;
-    setStart({ with: compose, at: Number(at) || Date.now() });
-  }, [compose, at]);
+    setStart({ with: compose, at: Number(at) || Date.now(), text: text || undefined });
+  }, [compose, at, text]);
   return start;
 }
 
@@ -169,7 +171,7 @@ function GuessNotice({ count }: { count: number }) {
   );
 }
 
-function Day({ data, start }: { data: TodayScreen; start?: { with: "type" | "photo" | "scan"; at: number } }) {
+function Day({ data, start }: { data: TodayScreen; start?: StartRequest }) {
   const p = useTheme();
   const { status, logText, logPhoto, logBarcode, logAgain, askCoach, undoLog, discardRefused } = useLocalData();
   const undo = useUndo();

@@ -4,6 +4,7 @@ import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { DarkTheme, DefaultTheme, Stack, ThemeProvider, type ErrorBoundaryProps } from "expo-router";
 import { Pressable, Text } from "react-native";
 import * as SplashScreen from "expo-splash-screen";
+import { ShareIntentProvider } from "expo-share-intent";
 import { StatusBar } from "expo-status-bar";
 import {
   Fredoka_500Medium,
@@ -25,11 +26,14 @@ import { AuthProvider } from "@/lib/auth";
 import { installErrorReporter, reportError } from "@/lib/error-report";
 import { LocalDataProvider } from "@/lib/data/local-data";
 import { useNotificationTaps } from "@/lib/replies";
+import { hasExpoModule } from "@/lib/native";
 import { useTheme } from "@/lib/theme";
 
 // The splash stays up until the fonts are in, so no text is ever drawn in the
 // system font and then swapped — the jump the website avoids with font-display.
 void SplashScreen.preventAutoHideAsync();
+/** Things shared from other apps need the share extension, which Expo Go lacks. */
+const canReceiveShares = hasExpoModule("ExpoShareIntentModule");
 installErrorReporter();
 
 /**
@@ -75,7 +79,9 @@ export default function RootLayout() {
               <CandyBackground />
               <StatusBar style={p.dark ? "light" : "dark"} />
               <ToastProvider>
-                <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: "transparent" } }} />
+                <ShareIntentProvider options={{ disabled: !canReceiveShares, resetOnBackground: true }}>
+                  <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: "transparent" } }} />
+                </ShareIntentProvider>
               </ToastProvider>
             </View>
           </ThemeProvider>

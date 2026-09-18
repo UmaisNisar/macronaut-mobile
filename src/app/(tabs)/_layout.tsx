@@ -1,4 +1,7 @@
+import { useEffect } from "react";
 import { Redirect } from "expo-router";
+import * as QuickActions from "expo-quick-actions";
+import { useQuickActionRouting } from "expo-quick-actions/router";
 import { Tabs } from "expo-router/js-tabs";
 
 import { Dock } from "@/components/dock";
@@ -12,7 +15,21 @@ import { readProfile, syncedAt } from "@/lib/db/local";
  * not been set up — once the server has been asked and holds no profile, it
  * goes to onboarding, as the website sends it to /onboarding.
  */
+/**
+ * A long press on the app icon: straight to logging, whichever way.
+ * Harmless where there is no native side; the library does nothing there.
+ */
+const QUICK_ACTIONS: QuickActions.Action[] = [
+  { id: "type", title: "Log a meal", icon: "symbol:square.and.pencil", params: { href: "/log" } },
+  { id: "photo", title: "Snap a meal", icon: "symbol:camera", params: { href: "/log?with=photo" } },
+  { id: "scan", title: "Scan a barcode", icon: "symbol:barcode.viewfinder", params: { href: "/log?with=scan" } },
+];
+
 export default function TabsLayout() {
+  useQuickActionRouting();
+  useEffect(() => {
+    void QuickActions.setItems(QUICK_ACTIONS).catch(() => undefined);
+  }, []);
   const { session, loading } = useAuth();
   const { db } = useLocalData();
   // Read together, so they always agree. Read apart, the sync time arrives a
