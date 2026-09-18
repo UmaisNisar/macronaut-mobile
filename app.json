@@ -51,7 +51,14 @@
           "recordAudioAndroid": false
         }
       ],
-      "expo-notifications"
+      "expo-notifications",
+      [
+        "expo-speech-recognition",
+        {
+          "microphonePermission": "Macronaut listens when you tap the microphone, so you can say what you ate.",
+          "speechRecognitionPermission": "Macronaut turns what you say into the words of your meal."
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true,

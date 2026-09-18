@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { Platform, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 
 import { BarcodeScanner } from "@/components/barcode-scanner";
 import { Label, PrimaryButton, Sticker } from "@/components/kit";
@@ -7,6 +7,7 @@ import { Momo } from "@/components/momo";
 import { alpha, mix } from "@/lib/color";
 import type { LogResult } from "@/lib/data/local-data";
 import { saved } from "@/lib/haptics";
+import { hasExpoModule } from "@/lib/native";
 import { snapMeal } from "@/lib/photo";
 import type { FoodEntry } from "@/lib/schemas";
 import { FONT, RADIUS, useTheme } from "@/lib/theme";
@@ -29,6 +30,16 @@ const WORKING = [
   { icon: "👀", text: "Double-checking that snack…" },
   { icon: "📊", text: "Asking the nutrition brain…" },
 ];
+
+/*
+ * Speech needs a native module that Expo Go lacks, and importing it there
+ * throws, so the button's file is only loaded where it can work.
+ */
+const voice =
+  Platform.OS === "web" || hasExpoModule("ExpoSpeechRecognition")
+    ? (require("@/components/voice-button") as typeof import("@/components/voice-button"))
+    : null;
+const VoiceButton = voice?.canListen() ? voice.VoiceButton : null;
 
 const EXAMPLES = [
   "scrambled eggs on toast, then a chicken caesar salad…",
@@ -61,6 +72,7 @@ export function Composer({
   const [kept, setKept] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [step, setStep] = useState(0);
+  const [listening, setListening] = useState(false);
 
   useEffect(() => {
     if (!busy) return;
@@ -136,6 +148,20 @@ export function Composer({
                 blurOnSubmit
                 returnKeyType="done"
               />
+              {VoiceButton ? (
+                <View style={styles.mic}>
+                  <VoiceButton
+                    text={text}
+                    onText={(heard) => {
+                      setText(heard);
+                      if (error) setError(null);
+                    }}
+                    onListening={setListening}
+                    onProblem={setError}
+                    disabled={busy}
+                  />
+                </View>
+              ) : null}
             </View>
           </View>
         </View>
@@ -144,6 +170,8 @@ export function Composer({
           <Text style={[styles.hint, styles.working, { color: p.violet }]}>
             {WORKING[step].icon} {WORKING[step].text}
           </Text>
+        ) : listening ? (
+          <Text style={[styles.hint, styles.working, { color: p.peachText }]}>👂 Listening… tap ⏹ when you’re done</Text>
         ) : (
           <Text style={[styles.hint, { color: error ? p.peachText : p.inkSoft }]}>
             {error ?? "Plain English is fine — Momo works out the portions."}
@@ -264,8 +292,9 @@ function FoundIt({ entries, notice, onClose, onUndo }: { entries: FoodEntry[]; n
 const styles = StyleSheet.create({
   row: { flexDirection: "row", alignItems: "flex-end", gap: 8 },
   title: { fontFamily: FONT.display, fontSize: 16, marginBottom: 6 },
-  field: { borderRadius: 24, padding: 12 },
-  input: { fontFamily: FONT.body, fontSize: 16, lineHeight: 24, minHeight: 48, padding: 0, textAlignVertical: "top" },
+  field: { borderRadius: 24, padding: 12, flexDirection: "row", alignItems: "flex-end", gap: 8 },
+  mic: { marginBottom: -2, marginRight: -2 },
+  input: { flex: 1, minWidth: 0, fontFamily: FONT.body, fontSize: 16, lineHeight: 24, minHeight: 48, padding: 0, textAlignVertical: "top" },
   hint: { fontFamily: FONT.body, fontSize: 12, marginTop: 12, marginBottom: 10 },
   working: { fontFamily: FONT.bodyBold, fontSize: 14 },
   actions: { flexDirection: "row", gap: 8, alignItems: "stretch" },
