@@ -1,16 +1,14 @@
 import { Stack } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 
-/**
- * The shell. Deliberately bare for now: this project starts from the rules of
- * the app rather than from its screens, so there is one route until the
- * design is ported (see README).
- */
+import { AuthProvider } from "@/lib/auth";
+
+/** The shell: who is signed in, and one screen at a time. */
 export default function RootLayout() {
   return (
-    <>
+    <AuthProvider>
       <StatusBar style="dark" />
       <Stack screenOptions={{ headerShown: false }} />
-    </>
+    </AuthProvider>
   );
 }
