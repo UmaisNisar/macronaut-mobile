@@ -47,3 +47,6 @@ example
 
 # CanvasKit for the web build, copied from node_modules on install
 /public/canvaskit.wasm
+
+# Supabase CLI state
+/supabase/.temp

@@ -1,0 +1,64 @@
+import { z } from "zod";
+
+/**
+ * The shape a meal reading must have before it leaves the function — the
+ * app's own `AiFoodAnalysis` (src/lib/schemas.ts), repeated here because the
+ * function is bundled on its own and cannot reach into the app. A test runs
+ * both over the same answers so the two cannot quietly disagree.
+ */
+
+const MealSlot = z.enum(["breakfast", "lunch", "dinner", "snack", "drink"]);
+const Confidence = z.enum(["high", "medium", "low"]);
+
+const AiFoodAlternative = z.object({
+  name: z.string().min(1).max(120),
+  emoji: z.string().max(8).default("🍽️"),
+  estimatedQuantity: z.string().max(120).default("1 serving"),
+  calories: z.number().min(0).max(8000),
+  protein: z.number().min(0).max(600),
+  carbs: z.number().min(0).max(900),
+  fat: z.number().min(0).max(500),
+  fiber: z.number().min(0).max(200).default(0),
+  sugar: z.number().min(0).max(400).default(0),
+});
+
+export const AiFoodItem = z.object({
+  name: z.string().min(1).max(120),
+  emoji: z.string().max(8).default("🍽️"),
+  meal: MealSlot.catch("snack"),
+  estimatedQuantity: z.string().max(120).default("1 serving"),
+  calories: z.number().min(0).max(8000),
+  protein: z.number().min(0).max(600),
+  carbs: z.number().min(0).max(900),
+  fat: z.number().min(0).max(500),
+  fiber: z.number().min(0).max(200).default(0),
+  sugar: z.number().min(0).max(400).default(0),
+  confidence: Confidence.catch("medium"),
+  assumptions: z.array(z.string().max(240)).max(6).default([]),
+  alternatives: z.array(AiFoodAlternative).max(2).default([]),
+});
+export type AiFoodItem = z.infer<typeof AiFoodItem>;
+
+export const AiFoodAnalysis = z.object({
+  foods: z.array(AiFoodItem).min(1).max(30),
+  assumptions: z.array(z.string().max(300)).max(12).default([]),
+  note: z.string().max(400).default(""),
+});
+export type AiFoodAnalysis = z.infer<typeof AiFoodAnalysis>;
+
+/** What the phone may send. Sizes match the website's own limits. */
+export const ReadMealRequest = z.discriminatedUnion("kind", [
+  z.object({
+    kind: z.literal("text"),
+    text: z.string().trim().min(2).max(2000),
+    today: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  }),
+  z.object({
+    kind: z.literal("photo"),
+    imageBase64: z.string().min(32).max(6_000_000),
+    mimeType: z.enum(["image/jpeg", "image/png", "image/webp", "image/heic"]),
+    note: z.string().trim().max(240).optional(),
+    today: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  }),
+]);
+export type ReadMealRequest = z.infer<typeof ReadMealRequest>;

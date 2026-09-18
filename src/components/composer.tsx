@@ -1,20 +1,32 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 
 import { Label, PrimaryButton, Sticker } from "@/components/kit";
 import { Momo } from "@/components/momo";
 import { alpha, mix } from "@/lib/color";
+import type { LogResult } from "@/lib/data/local-data";
+import { snapMeal } from "@/lib/photo";
 import type { FoodEntry } from "@/lib/schemas";
 import { FONT, RADIUS, useTheme } from "@/lib/theme";
 
 /**
  * "Tell me what you ate" — the website's composer.
  *
- * For now the phone reads meals with the offline food table the website
- * falls back on when it has no AI, so logging works with no signal at all.
- * AI readings, photos and barcodes arrive with the server work; the hint says
- * which one is doing the guessing rather than letting a table pass for a model.
+ * Meals are read by the model through the read-meal function, the same
+ * prompts the website uses; with no signal the phone's food table guesses
+ * instead, and says so. A photo goes to the model too, with anything already
+ * typed riding along as a hint — "the sauce is mayo" is exactly what a
+ * picture cannot tell it.
  */
+
+/** What Momo is doing while the model reads — the website's lines. */
+const WORKING = [
+  { icon: "🔍", text: "Investigating your meal…" },
+  { icon: "🧠", text: "Doing some food math…" },
+  { icon: "🍕", text: "Calculating deliciousness…" },
+  { icon: "👀", text: "Double-checking that snack…" },
+  { icon: "📊", text: "Asking the nutrition brain…" },
+];
 
 const EXAMPLES = [
   "scrambled eggs on toast, then a chicken caesar salad…",
@@ -26,14 +38,48 @@ const EXAMPLES = [
 
 export function Composer({
   onLog,
+  onPhoto,
 }: {
-  onLog: (text: string) => Promise<{ added: FoodEntry[] } | { error: string }>;
+  onLog: (text: string) => Promise<LogResult>;
+  onPhoto: (imageBase64: string, note: string | undefined) => Promise<LogResult>;
 }) {
   const p = useTheme();
   const [text, setText] = useState("");
   const [error, setError] = useState<string | null>(null);
-  const [found, setFound] = useState<FoodEntry[] | null>(null);
+  const [found, setFound] = useState<{ entries: FoodEntry[]; notice: string | null } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [step, setStep] = useState(0);
+
+  useEffect(() => {
+    if (!busy) return;
+    setStep(0);
+    const id = setInterval(() => setStep((i) => (i + 1) % WORKING.length), 1500);
+    return () => clearInterval(id);
+  }, [busy]);
+
+  function show(result: LogResult) {
+    if ("error" in result) {
+      setError(result.error);
+      return;
+    }
+    setError(null);
+    setText("");
+    setFound({ entries: result.added, notice: result.notice });
+  }
+
+  async function photo() {
+    const snap = await snapMeal();
+    if (!snap) return;
+    if ("problem" in snap) {
+      setError(snap.problem);
+      return;
+    }
+    setBusy(true);
+    setFound(null);
+    const result = await onPhoto(snap.base64, text.trim() || undefined);
+    setBusy(false);
+    show(result);
+  }
   const [placeholder] = useState(() => EXAMPLES[Math.floor(Math.random() * EXAMPLES.length)]);
 
   async function submit() {
@@ -42,15 +88,10 @@ export function Composer({
       return;
     }
     setBusy(true);
+    setFound(null);
     const result = await onLog(text);
     setBusy(false);
-    if ("error" in result) {
-      setError(result.error);
-      return;
-    }
-    setError(null);
-    setText("");
-    setFound(result.added);
+    show(result);
   }
 
   return (
@@ -80,20 +121,46 @@ export function Composer({
           </View>
         </View>
 
-        <Text style={[styles.hint, { color: error ? p.peachText : p.inkSoft }]}>
-          {error ?? "Plain English is fine — Momo guesses the portions from its food table."}
-        </Text>
+        {busy ? (
+          <Text style={[styles.hint, styles.working, { color: p.violet }]}>
+            {WORKING[step].icon} {WORKING[step].text}
+          </Text>
+        ) : (
+          <Text style={[styles.hint, { color: error ? p.peachText : p.inkSoft }]}>
+            {error ?? "Plain English is fine — Momo works out the portions."}
+          </Text>
+        )}
 
-        <PrimaryButton label="Log it ✍️" onPress={submit} busy={busy} />
+        <View style={styles.actions}>
+          <Pressable
+            onPress={photo}
+            disabled={busy}
+            accessibilityRole="button"
+            accessibilityLabel="Log a meal from a photo"
+            style={({ pressed }) => [
+              styles.photo,
+              {
+                borderColor: mix(p.violet, 35, p.inset),
+                backgroundColor: pressed ? mix(p.violet, 10, p.inset) : p.inset,
+                opacity: busy ? 0.6 : 1,
+              },
+            ]}
+          >
+            <Text style={[styles.photoText, { color: p.ink }]}>📸 Photo</Text>
+          </Pressable>
+          <View style={{ flex: 1 }}>
+            <PrimaryButton label="Let Momo look 🔍" onPress={submit} busy={busy} />
+          </View>
+        </View>
       </Sticker>
 
-      {found ? <FoundIt entries={found} onClose={() => setFound(null)} /> : null}
+      {found ? <FoundIt entries={found.entries} notice={found.notice} onClose={() => setFound(null)} /> : null}
     </View>
   );
 }
 
 /** What was just logged, as the website shows it: chips, then the two numbers. */
-function FoundIt({ entries, onClose }: { entries: FoodEntry[]; onClose: () => void }) {
+function FoundIt({ entries, notice, onClose }: { entries: FoodEntry[]; notice: string | null; onClose: () => void }) {
   const p = useTheme();
   const kcal = entries.reduce((a, e) => a + e.calories, 0);
   const protein = entries.reduce((a, e) => a + e.protein, 0);
@@ -124,6 +191,7 @@ function FoundIt({ entries, onClose }: { entries: FoodEntry[]; onClose: () => vo
           <Text style={[styles.magnetValue, { color: p.mint }]}>{Math.round(protein)} g</Text>
         </View>
       </View>
+      {notice ? <Text style={[styles.notice, { color: p.inkSoft }]}>{notice}</Text> : null}
     </Sticker>
   );
 }
@@ -134,6 +202,11 @@ const styles = StyleSheet.create({
   field: { borderRadius: 24, padding: 12 },
   input: { fontFamily: FONT.body, fontSize: 16, lineHeight: 24, minHeight: 48, padding: 0, textAlignVertical: "top" },
   hint: { fontFamily: FONT.body, fontSize: 12, marginTop: 12, marginBottom: 10 },
+  working: { fontFamily: FONT.bodyBold, fontSize: 14 },
+  actions: { flexDirection: "row", gap: 8, alignItems: "stretch" },
+  photo: { borderWidth: 2, borderRadius: RADIUS.pill, paddingHorizontal: 16, justifyContent: "center" },
+  photoText: { fontFamily: FONT.bodyBold, fontSize: 15 },
+  notice: { fontFamily: FONT.body, fontSize: 12, marginTop: 12 },
   foundHead: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 12 },
   close: { fontFamily: FONT.bodyBold, fontSize: 14 },
   chips: { flexDirection: "row", flexWrap: "wrap", gap: 8 },

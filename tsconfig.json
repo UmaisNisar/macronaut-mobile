@@ -23,6 +23,7 @@
     "metro.config.js",
     "android",
     "ios",
-    "tests"
+    "tests",
+    "supabase"
   ]
 }

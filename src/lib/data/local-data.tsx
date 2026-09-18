@@ -23,7 +23,8 @@ import {
   logFoods,
   syncedAt as readSyncedAt,
 } from "@/lib/db/local";
-import { entriesFromText, repeatEntry } from "@/lib/logging";
+import { entriesFromPhoto, entriesFromReading, repeatEntry, type Logged, type MealReading } from "@/lib/logging";
+import { readMeal } from "@/lib/data/reader";
 import { toFood } from "@/lib/data/rows";
 import type { FoodEntry } from "@/lib/schemas";
 import { openLocalDb } from "@/lib/db/open";
@@ -47,9 +48,17 @@ import { supabase } from "@/lib/supabase/client";
  * Writes go to the phone first and show at once; a sync is started straight
  * after to carry them up, and if there is no signal they wait in the queue
  * for the next one.
+ *
+ * A typed meal is read by the model first when there is signal — the
+ * read-meal function, which holds the Gemini keys — and by the phone's own
+ * food table when there is not. Either way it is saved on the phone and sent
+ * up like everything else.
  */
 
 export type SyncStatus = "syncing" | "idle" | "offline";
+
+/** What was logged, and anything worth saying about how it was read. */
+export type LogResult = { added: FoodEntry[]; notice: string | null } | { error: string };
 
 type LocalData = {
   /** Null until the database is open and belongs to the signed-in user. */
@@ -60,7 +69,9 @@ type LocalData = {
   syncedAt: string | null;
   sync: () => Promise<void>;
   /** Log what was typed: the meals now on the phone, or why there are none. */
-  logText: (text: string, date: string) => Promise<{ added: FoodEntry[] } | { error: string }>;
+  logText: (text: string, date: string) => Promise<LogResult>;
+  /** Log a photographed meal. Needs signal: there is no offline guess at pixels. */
+  logPhoto: (imageBase64: string, note: string | undefined, date: string) => Promise<LogResult>;
   logAgain: (entry: FoodEntry, date: string) => Promise<void>;
   remove: (entry: FoodEntry) => Promise<void>;
   /** Drop the writes the server refused, and the meals they carried. */
@@ -68,6 +79,8 @@ type LocalData = {
 };
 
 const Ctx = createContext<LocalData | null>(null);
+
+const NOT_READY = "Still opening your data — try again in a moment.";
 
 export function LocalDataProvider({ children }: { children: ReactNode }) {
   const { session } = useAuth();
@@ -201,17 +214,40 @@ export function LocalDataProvider({ children }: { children: ReactNode }) {
     void sync();
   }, [sync]);
 
-  const logText = useCallback(
-    async (text: string, date: string) => {
-      if (!ready || !userId) return { error: "Still opening your data \u2014 try again in a moment." };
-      const now = new Date().toISOString();
-      const rows = entriesFromText(text, { owner: userId, date, now, newId: randomUUID });
-      if (!rows) return { error: "No food could be picked out of that. Try naming the dish and a rough amount." };
-      await logFoods(ready, rows, now);
+  /** Save what a reading produced, or pass on why nothing was. */
+  const save = useCallback(
+    async (logged: Logged, now: string): Promise<LogResult> => {
+      if ("error" in logged) return logged;
+      if (!ready) return { error: NOT_READY };
+      await logFoods(ready, logged.rows, now);
       afterWrite();
-      return { added: rows.map(toFood) };
+      return { added: logged.rows.map(toFood), notice: logged.notice };
     },
-    [ready, userId, afterWrite],
+    [ready, afterWrite],
+  );
+
+  const logText = useCallback(
+    async (text: string, date: string): Promise<LogResult> => {
+      if (!ready || !userId) return { error: NOT_READY };
+      // Known to be offline: guess at once rather than wait out a timeout.
+      const reading: MealReading | { error: string } =
+        status === "offline" ? { unreachable: true } : await readMeal({ kind: "text", text, today: todayIso() });
+      if ("error" in reading) return reading;
+      const now = new Date().toISOString();
+      return save(entriesFromReading(text, reading, { owner: userId, date, now, newId: randomUUID }), now);
+    },
+    [ready, userId, status, save],
+  );
+
+  const logPhoto = useCallback(
+    async (imageBase64: string, note: string | undefined, date: string): Promise<LogResult> => {
+      if (!ready || !userId) return { error: NOT_READY };
+      const reading = await readMeal({ kind: "photo", imageBase64, mimeType: "image/jpeg", note, today: todayIso() });
+      if ("error" in reading) return reading;
+      const now = new Date().toISOString();
+      return save(entriesFromPhoto(reading, note, { owner: userId, date, now, newId: randomUUID }), now);
+    },
+    [ready, userId, save],
   );
 
   const logAgain = useCallback(
@@ -246,6 +282,7 @@ export function LocalDataProvider({ children }: { children: ReactNode }) {
     syncedAt,
     sync,
     logText,
+    logPhoto,
     logAgain,
     remove,
     discardRefused,

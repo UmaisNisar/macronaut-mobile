@@ -1,7 +1,16 @@
 {
   "extends": "../tsconfig.json",
   "compilerOptions": {
-    "types": ["node"]
+    "types": [
+      "node"
+    ],
+    "allowImportingTsExtensions": true
   },
-  "include": ["**/*.ts", "../src/**/*.ts", "../src/**/*.tsx", "../expo-env.d.ts"]
+  "include": [
+    "**/*.ts",
+    "../src/**/*.ts",
+    "../src/**/*.tsx",
+    "../expo-env.d.ts",
+    "../supabase/functions/_shared/**/*.ts"
+  ]
 }

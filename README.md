@@ -82,17 +82,48 @@ Every write lands on the phone first and shows at once, then waits in an
 - **Signing out asks first** when anything is still waiting, since signing out
   empties the phone.
 
-Meals typed in are read by the offline food table the website falls back on
-without AI, and marked GUESS, as there. AI readings, photos, barcodes, the
-website's learned corrections and achievements need the server side, which
-is next.
+## Reading meals with AI
+
+The Gemini keys never reach a phone. Meals are read by a Supabase Edge
+Function, `supabase/functions/read-meal`, which does what the website's
+`logFoodAction` and `logFoodPhotoAction` do up to the point of saving:
+
+- **Whose key.** A key saved on the website wins; it is opened with the same
+  AES-256-GCM format and the same `MACRONAUT_ENCRYPTION_KEY`. Otherwise the
+  deployment's `GEMINI_API_KEY`, for the accounts in
+  `MACRONAUT_AI_PRIORITY_EMAILS`.
+- **The same rules.** The prompts and answer schema are the website's, and a
+  test compares them with the website's source word for word. The daily
+  allowance (`bump_ai_usage_totals`), the model chain, calorie
+  reconciliation and the person's saved corrections all carry over.
+- **As the caller.** The function uses the caller's token and the anon key,
+  so row-level security applies exactly as for the website. It never needs
+  the service-role key.
+
+The phone saves what comes back through the queue above. With no signal,
+or no answer, a typed meal is guessed by the phone's copy of the food table
+the website falls back on, marked GUESS, and the "Found it" card says so. A
+photo has no offline guess, so it asks for a connection instead.
+
+The function's secrets are set on the Supabase project, not here:
+`MACRONAUT_ENCRYPTION_KEY`, `GEMINI_API_KEY`, `GEMINI_MODEL`,
+`MACRONAUT_AI_PRIORITY_EMAILS`. The first must match Vercel's or keys saved
+on the website stop opening.
+
+```bash
+npm run functions:check   # deno check
+npm run functions:deploy  # uses the Supabase CLI login
+```
+
+Still to come: barcodes, the coach note, achievements, and reading a
+photo taken offline once back online (the website queues those).
 
 ## Running it
 
 ```bash
-npm test           # 163 tests: the website's rules, the local database and
+npm test           # 201 tests: the website's rules, the local database and
                    # its queue against real SQLite (node:sqlite) and a fake
-                   # server, and the colour maths
+                   # server, the read-meal function, and the colour maths
 npm run typecheck  # app, then tests (which alone get Node's types)
 npm start          # Expo dev server; press a for Android
 npm run web        # the same app in a browser, used for headless checks
@@ -130,8 +161,7 @@ The website's design, redrawn natively rather than approximated:
 
 ## What comes next
 
-1. **AI on the server**: meal readings, photos and the coach through a
-   Supabase Edge Function, so the Gemini key never reaches a phone.
+1. **The coach note and achievements**, on the same function pattern.
 2. **The other tabs**: History, Progress, Insights and Profile, on the same
    local database.
 3. **Native where the web struggled**: ML Kit for barcodes, push through FCM

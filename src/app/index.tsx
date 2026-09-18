@@ -141,7 +141,7 @@ function confirmSignOut(outbox: { waiting: number; changes: number } | null, sig
 
 function Day({ data }: { data: TodayScreen }) {
   const p = useTheme();
-  const { status, logText, logAgain, remove, discardRefused } = useLocalData();
+  const { status, logText, logPhoto, logAgain, remove, discardRefused } = useLocalData();
   const today = todayIso();
   const refused = data.outbox.refused.size;
   const { totals, targets, entries, journey } = data;
@@ -199,7 +199,7 @@ function Day({ data }: { data: TodayScreen }) {
             if (source) void logAgain(source, today);
           }}
         />
-        <Composer onLog={(text) => logText(text, today)} />
+        <Composer onLog={(text) => logText(text, today)} onPhoto={(image, note) => logPhoto(image, note, today)} />
       </View>
 
       <Sticker>
