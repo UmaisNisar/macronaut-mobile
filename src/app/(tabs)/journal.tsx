@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
-import { router } from "expo-router";
+import { router, useLocalSearchParams } from "expo-router";
 
 import { CalendarGrid } from "@/components/calendar-grid";
 import { CoachPanel } from "@/components/coach-panel";
@@ -13,7 +13,7 @@ import { ScoreDial } from "@/components/score-dial";
 import { Screen } from "@/components/screen";
 import { useLocal, useLocalData } from "@/lib/data/local-data";
 import { syncWindow, monthRange } from "@/lib/data/sync";
-import { longDayLabel, relativeDayLabel, todayIso, type Iso } from "@/lib/date";
+import { isValidIso, longDayLabel, relativeDayLabel, todayIso, type Iso } from "@/lib/date";
 import { loadJournal, type JournalScreen } from "@/lib/journal";
 import { formatWeight } from "@/lib/nutrition";
 import { FONT, useTheme } from "@/lib/theme";
@@ -49,6 +49,13 @@ export default function Journal() {
     setSelected(iso);
     setMonth(iso);
   };
+
+  // Opened on a day from elsewhere — a bar on Journey, say.
+  const { d } = useLocalSearchParams<{ d?: string }>();
+  useEffect(() => {
+    if (d && isValidIso(d) && d <= today) go(d);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [d]);
 
   return (
     <Screen label="Everything you’ve logged" title="Your food journal 📖">

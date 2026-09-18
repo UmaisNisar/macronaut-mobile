@@ -18,6 +18,8 @@ import type { Db } from "@/lib/db/driver";
 import {
   claim,
   deleteFood,
+  deleteWeight,
+  logWeight as logWeightLocally,
   discardFailed,
   forget,
   logFoods,
@@ -26,16 +28,19 @@ import {
   readProfile,
   readWeights,
   saveCoach,
+  saveWeightCoach,
   searchFood,
   syncedAt as readSyncedAt,
   unlockAchievements,
 } from "@/lib/db/local";
 import { ACHIEVEMENT_BY_KEY } from "@/lib/achievements";
 import { earnedFrom } from "@/lib/badges";
-import { dailyTemplate, type DailyCoachContext } from "@/lib/coach-template";
+import { dailyTemplate, weightTemplate, type DailyCoachContext } from "@/lib/coach-template";
+import { weightCoachContext } from "@/lib/coach";
+import type { AiWeightNote } from "@/lib/schemas";
 import { addDays } from "@/lib/date";
 import { entriesFromPhoto, entriesFromReading, repeatEntry, type Logged, type MealReading } from "@/lib/logging";
-import { readMeal, writeCoach } from "@/lib/data/reader";
+import { readMeal, writeCoach, writeWeightCoach } from "@/lib/data/reader";
 import { toFood } from "@/lib/data/rows";
 import type { FoodEntry } from "@/lib/schemas";
 import { openLocalDb } from "@/lib/db/open";
@@ -102,6 +107,11 @@ type LocalData = {
   openMonth: (month: string) => Promise<boolean>;
   /** Meals by name: the server's whole history when there is signal, the phone's copy when not. */
   searchMeals: (term: string) => Promise<FoodEntry[]>;
+  /** A weigh-in: the reading before it, and any badges it earned. */
+  logWeight: (kg: number, date: string, note: string | null) => Promise<{ previousKg: number | null; unlocked: Badge[] }>;
+  /** Momo's reaction to a weigh-in, kept with it; the template when the model has nothing. */
+  askWeightCoach: (date: string) => Promise<AiWeightNote | null>;
+  removeWeight: (date: string) => Promise<void>;
 };
 
 const Ctx = createContext<LocalData | null>(null);
@@ -370,6 +380,49 @@ export function LocalDataProvider({ children }: { children: ReactNode }) {
     [ready, status],
   );
 
+  const logWeight = useCallback(
+    async (kg: number, date: string, note: string | null) => {
+      if (!ready || !userId) return { previousKg: null, unlocked: [] };
+      const at = new Date().toISOString();
+      const { previousKg } = await logWeightLocally(ready, { owner: userId, date, kg, note, today: todayIso(), at });
+      const unlocked = await refreshBadges();
+      afterWrite();
+      return { previousKg, unlocked };
+    },
+    [ready, userId, afterWrite, refreshBadges],
+  );
+
+  const askWeightCoach = useCallback(
+    async (date: string): Promise<AiWeightNote | null> => {
+      if (!ready) return null;
+      const today = todayIso();
+      const [profile, weights] = await Promise.all([readProfile(ready), readWeights(ready)]);
+      if (!profile) return null;
+      const context = weightCoachContext({ date, today, weights, profile });
+      if (!context) return null;
+      const reply = status === "offline" ? ({ unreachable: true } as const) : await writeWeightCoach(context, today);
+      // Over the allowance, or no answer at all: nothing to keep.
+      if ("error" in reply || (!("unreachable" in reply) && !reply.ok && !reply.fallback)) return null;
+      const note = "unreachable" in reply ? weightTemplate(context) : reply.ok ? reply.note : weightTemplate(context);
+      // With no signal the template is shown, not kept, so a real note can follow.
+      if (!("unreachable" in reply)) {
+        await saveWeightCoach(ready, date, note, new Date().toISOString());
+        afterWrite();
+      }
+      return note;
+    },
+    [ready, status, afterWrite],
+  );
+
+  const removeWeight = useCallback(
+    async (date: string) => {
+      if (!ready) return;
+      await deleteWeight(ready, date, new Date().toISOString());
+      afterWrite();
+    },
+    [ready, afterWrite],
+  );
+
   const discardRefused = useCallback(async () => {
     if (!ready) return;
     await discardFailed(ready, new Date().toISOString());
@@ -390,6 +443,9 @@ export function LocalDataProvider({ children }: { children: ReactNode }) {
     discardRefused,
     openMonth,
     searchMeals,
+    logWeight,
+    askWeightCoach,
+    removeWeight,
   };
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

@@ -67,7 +67,8 @@ const Grams = z.number().min(0).max(100_000);
 const MacrosIn = z.object({ calories: Grams, protein: Grams, carbs: Grams, fat: Grams, fiber: Grams, sugar: Grams });
 
 /** A day as the phone sees it — the website's DailyCoachContext, bounded. */
-export const WriteCoachRequest = z.object({
+const DailyCoachRequest = z.object({
+  kind: z.literal("daily").default("daily"),
   today: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   context: z.object({
     dateLabel: z.string().min(1).max(40),
@@ -84,7 +85,40 @@ export const WriteCoachRequest = z.object({
     weeklyLossKg: z.number().min(0).max(5),
   }),
 });
+
+const Kg = z.number().min(0).max(700);
+const KgChange = z.number().min(-200).max(200).nullable();
+
+/** A new weigh-in — the website's WeightCoachContext, bounded. */
+const WeightCoachRequest = z.object({
+  kind: z.literal("weight"),
+  today: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  context: z.object({
+    newWeightKg: Kg,
+    previousWeightKg: Kg.nullable(),
+    previousLabel: z.string().max(40).nullable(),
+    change7: KgChange,
+    change14: KgChange,
+    ratePerWeek: KgChange,
+    startingWeightKg: Kg,
+    targetWeightKg: Kg,
+    weeklyLossKg: z.number().min(0).max(5),
+    totalReadings: z.number().int().min(1).max(100_000),
+    percentToGoal: z.number().min(0).max(1),
+  }),
+});
+
+export const WriteCoachRequest = z.union([WeightCoachRequest, DailyCoachRequest]);
 export type WriteCoachRequest = z.infer<typeof WriteCoachRequest>;
+
+/** A weigh-in note's shape — the app's AiWeightNote. */
+export const AiWeightNote = z.object({
+  headline: z.string().min(1).max(90),
+  message: z.string().min(1).max(900),
+  tone: z.enum(["celebrate", "steady", "nudge", "care"]).catch("steady"),
+  trendVerdict: z.enum(["ahead", "on-track", "slow", "flat", "up", "early"]).catch("on-track"),
+});
+export type AiWeightNote = z.infer<typeof AiWeightNote>;
 
 /** The note's shape — the app's AiCoachNote. */
 export const AiCoachNote = z.object({

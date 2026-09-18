@@ -1,9 +1,9 @@
 import { FunctionsHttpError } from "@supabase/supabase-js";
 import { z } from "zod";
 
-import type { DailyCoachContext } from "@/lib/coach-template";
+import type { DailyCoachContext, WeightCoachContext } from "@/lib/coach-template";
 import type { MealReading } from "@/lib/logging";
-import { AiCoachNote, AiFoodAnalysis } from "@/lib/schemas";
+import { AiCoachNote, AiFoodAnalysis, AiWeightNote } from "@/lib/schemas";
 import { supabase } from "@/lib/supabase/client";
 
 /**
@@ -48,6 +48,24 @@ const CoachReply = z.union([
   z.object({ ok: z.literal(false), fallback: z.literal(false), message: z.string() }),
 ]);
 export type CoachReply = z.infer<typeof CoachReply>;
+
+const WeightReply = z.union([
+  z.object({ ok: z.literal(true), note: AiWeightNote }),
+  z.object({ ok: z.literal(false), fallback: z.literal(true), keyIssue: z.enum(["missing", "refused"]).nullable() }),
+  z.object({ ok: z.literal(false), fallback: z.literal(false), message: z.string() }),
+]);
+export type WeightReply = z.infer<typeof WeightReply>;
+
+/** Momo's reaction to a weigh-in, from the same function. */
+export async function writeWeightCoach(
+  context: WeightCoachContext,
+  today: string,
+): Promise<WeightReply | { unreachable: true } | { error: string }> {
+  const answer = await call("write-coach", { kind: "weight", today, context }, TEXT_TIMEOUT_MS);
+  if ("unreachable" in answer || "error" in answer) return answer;
+  const parsed = WeightReply.safeParse(answer.data);
+  return parsed.success ? parsed.data : { unreachable: true };
+}
 
 /** Today's note from the write-coach function (supabase/functions/write-coach). */
 export async function writeCoach(

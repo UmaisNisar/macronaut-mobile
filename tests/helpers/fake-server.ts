@@ -7,7 +7,18 @@ import { RemoteError, type Remote } from "@/lib/data/sync";
  * switches mimic the two kinds that matter: the connection dropping, and the
  * server rejecting a row.
  */
-export function fakeServer(seed: { profile: Row; goals: Row[]; food?: Row[]; daily?: Row[]; achievements?: Row[] }) {
+export function fakeServer(seed: {
+  profile: Row;
+  goals: Row[];
+  food?: Row[];
+  daily?: Row[];
+  achievements?: Row[];
+  weights?: Row[];
+}) {
+  const profile: Row = { ...seed.profile };
+  const goals = new Map<string, Row>(seed.goals.map((g) => [g.effective_from, g]));
+  const weights = new Map<string, Row>((seed.weights ?? []).map((w) => [w.logged_on, w]));
+  let made = 0;
   const food = new Map<string, Row>((seed.food ?? []).map((r) => [r.id, r]));
   const achievements = new Map<string, Row>((seed.achievements ?? []).map((r) => [r.key, r]));
   const daily = new Map<string, Row>((seed.daily ?? []).map((r) => [r.log_date, r]));
@@ -38,15 +49,39 @@ export function fakeServer(seed: { profile: Row; goals: Row[]; food?: Row[]; dai
   const remote: Remote = {
     async profile() {
       gate("profile");
-      return seed.profile;
+      return { ...profile };
     },
     async goals() {
       gate("goals");
-      return seed.goals;
+      return [...goals.values()].sort((a, b) => a.effective_from.localeCompare(b.effective_from));
     },
     async weights() {
       gate("weights");
-      return [];
+      return [...weights.values()].sort((a, b) => a.logged_on.localeCompare(b.logged_on));
+    },
+    // Upserts on a unique date keep the row's own id, as Postgres does.
+    async upsertWeight(row) {
+      gate(`weight ${row.logged_on}`);
+      const before = weights.get(row.logged_on);
+      weights.set(row.logged_on, { ...before, ...row, id: before?.id ?? `srv-w-${++made}`, created_at: before?.created_at ?? "2026-09-18T00:00:00Z" });
+    },
+    async deleteWeight(date) {
+      gate(`delete weight ${date}`);
+      weights.delete(date);
+    },
+    async setWeightCoach(date, coach) {
+      gate(`weight coach ${date}`);
+      const before = weights.get(date);
+      if (before) weights.set(date, { ...before, coach });
+    },
+    async patchProfile(columns) {
+      gate("patch profile");
+      Object.assign(profile, columns);
+    },
+    async upsertGoal(row) {
+      gate(`goal ${row.effective_from}`);
+      const before = goals.get(row.effective_from);
+      goals.set(row.effective_from, { ...before, ...row, id: before?.id ?? `srv-g-${++made}`, created_at: before?.created_at ?? "2026-09-18T00:00:00Z" });
     },
     async food(start, end) {
       gate(`food ${start}..${end}`);
@@ -93,5 +128,5 @@ export function fakeServer(seed: { profile: Row; goals: Row[]; food?: Row[]; dai
     },
   };
 
-  return { remote, food, daily, achievements, calls, state };
+  return { remote, food, daily, achievements, weights, goals, profile, calls, state };
 }

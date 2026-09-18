@@ -1,6 +1,7 @@
-import type { DailyCoachContext } from "@/lib/coach-template";
+import type { DailyCoachContext, WeightCoachContext } from "@/lib/coach-template";
 import { addDays, relativeDayLabel, type Iso } from "@/lib/date";
-import { computeStreaks } from "@/lib/insights";
+import { computeStreaks, weightStats } from "@/lib/insights";
+import { computeJourney, round } from "@/lib/nutrition";
 import type { DailyLog, FoodEntry, Macros, Profile, WeightLog } from "@/lib/schemas";
 
 /**
@@ -122,5 +123,47 @@ export function coachContext(input: {
     weightNoteKg: input.weights.at(-1)?.weightKg ?? null,
     targetWeightKg: input.profile.targetWeightKg,
     weeklyLossKg: input.profile.weeklyLossKg,
+  };
+}
+
+/**
+ * What the coach is told about a weigh-in — ensureWeightCoachAction's
+ * context: the reading, the one before it, and the trend up to it (never
+ * readings after it, so a back-dated weigh-in is judged in its own time).
+ * Null if the reading is not on the phone.
+ */
+export function weightCoachContext(input: {
+  date: Iso;
+  today: Iso;
+  weights: WeightLog[];
+  profile: Profile;
+}): WeightCoachContext | null {
+  const { date, today, profile } = input;
+  const all = [...input.weights].sort((a, b) => a.loggedOn.localeCompare(b.loggedOn));
+  const index = all.findIndex((w) => w.loggedOn === date);
+  if (index < 0) return null;
+  const row = all[index];
+  const upTo = all.slice(0, index + 1);
+  const stats = weightStats(upTo, today);
+  const journey = computeJourney({
+    startKg: profile.startingWeightKg,
+    currentKg: row.weightKg,
+    targetKg: profile.targetWeightKg,
+    weeklyLossKg: profile.weeklyLossKg,
+    fromIsoDate: today,
+  });
+  const previous = index > 0 ? all[index - 1] : null;
+  return {
+    newWeightKg: round(row.weightKg, 1),
+    previousWeightKg: previous ? round(previous.weightKg, 1) : null,
+    previousLabel: previous ? relativeDayLabel(previous.loggedOn, today) : null,
+    change7: stats.change7,
+    change14: stats.change14,
+    ratePerWeek: stats.ratePerWeek,
+    startingWeightKg: round(profile.startingWeightKg, 1),
+    targetWeightKg: round(profile.targetWeightKg, 1),
+    weeklyLossKg: profile.weeklyLossKg,
+    totalReadings: upTo.length,
+    percentToGoal: journey.percent,
   };
 }

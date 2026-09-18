@@ -1,4 +1,5 @@
-import type { AiCoachNote, Macros, Targets } from "@/lib/schemas";
+import { round } from "@/lib/nutrition";
+import type { AiCoachNote, AiWeightNote, Macros, Targets } from "@/lib/schemas";
 
 /*
  * The coach note written without a model — the website's own template
@@ -93,4 +94,63 @@ function withSugar(note: AiCoachNote, c: DailyCoachContext): AiCoachNote {
 }
 export function dailyTemplate(c: DailyCoachContext): AiCoachNote {
   return withSugar(dailyBase(c), c);
+}
+
+export type WeightCoachContext = {
+  newWeightKg: number;
+  previousWeightKg: number | null;
+  previousLabel: string | null;
+  change7: number | null;
+  change14: number | null;
+  ratePerWeek: number | null;
+  startingWeightKg: number;
+  targetWeightKg: number;
+  weeklyLossKg: number;
+  totalReadings: number;
+  percentToGoal: number;
+};
+
+export function weightTemplate(c: WeightCoachContext): AiWeightNote {
+  const lost = round(c.startingWeightKg - c.newWeightKg, 1);
+  const dayChange =
+    c.previousWeightKg !== null
+      ? round(c.newWeightKg - c.previousWeightKg, 1)
+      : null;
+
+  if (c.totalReadings <= 1) {
+    return {
+      headline: "Baseline locked in",
+      message: `${c.newWeightKg} kg is your starting point. From here, what matters is the line between readings, not any single number on it. Log again in a few days and the trend starts drawing itself.`,
+      tone: "steady",
+      trendVerdict: "early",
+    };
+  }
+
+  if (c.change14 !== null && c.change14 <= -0.5) {
+    return {
+      headline: "Trend is pointing down",
+      message: `You are down ${Math.abs(c.change14)} kg over the last fortnight, and ${lost} kg since you started. That is real, and it is the part worth paying attention to. ${dayChange !== null && dayChange > 0 ? "Today's reading ticked up slightly, which is just noise against that." : "Keep the same pattern going."}`,
+      tone: "celebrate",
+      trendVerdict:
+        c.ratePerWeek !== null && Math.abs(c.ratePerWeek) > c.weeklyLossKg * 1.4
+          ? "ahead"
+          : "on-track",
+    };
+  }
+
+  if (dayChange !== null && dayChange > 0) {
+    return {
+      headline: "Up a little, and that is fine",
+      message: `The scale moved up ${dayChange} kg since ${c.previousLabel ?? "your last reading"}. Water, salt, carbs and timing all swing daily weight by a kilo or more, so a single reading tells you almost nothing. ${lost > 0.4 ? `You are still ${lost} kg below where you started.` : "Give the trend line a few more readings."}`,
+      tone: "care",
+      trendVerdict: c.change14 !== null && c.change14 > 0.4 ? "up" : "flat",
+    };
+  }
+
+  return {
+    headline: "Holding steady",
+    message: `${c.newWeightKg} kg, roughly level with your last reading. Flat stretches are normal — bodies do not lose weight on a smooth line. ${lost > 0 ? `You are ${lost} kg down from your starting weight.` : "The important thing is that the readings keep coming."}`,
+    tone: "steady",
+    trendVerdict: "flat",
+  };
 }

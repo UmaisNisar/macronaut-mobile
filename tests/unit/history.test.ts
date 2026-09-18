@@ -141,9 +141,11 @@ describe("the Journal", () => {
     const { db, server } = await phone([meal("m1", "2026-06-10", "Chicken Karahi", 700)], [dayRow("2026-06-10", 700)]);
     await pull(db, server.remote, ME, TODAY, AT);
 
+    // The day's rollup comes with the 120-day pull; its meals do not.
     let j = (await loadJournal(db, { selected: "2026-06-10", month: "2026-06-10", today: TODAY }))!;
     expect(j.missing).toBe(true);
-    expect(j.day.entryCount).toBe(0);
+    expect(j.day.entryCount).toBe(1);
+    expect(j.entries).toEqual([]);
 
     await fetchMonth(db, server.remote, ME, "2026-06-10", TODAY, AT);
     j = (await loadJournal(db, { selected: "2026-06-10", month: "2026-06-10", today: TODAY }))!;

@@ -5,6 +5,7 @@
 
 type Macros = { calories: number; protein: number; carbs: number; fat: number; fiber: number; sugar: number };
 type Targets = Macros;
+const round = (n: number, dp = 0) => Math.round(n * 10 ** dp) / 10 ** dp;
 
 const pct = (a: number, b: number) => (b > 0 ? Math.round((a / b) * 100) : 0);
 
@@ -50,4 +51,40 @@ Current weight: ${c.weightNoteKg ? `${c.weightNoteKg} kg` : "not logged recently
 Target weight: ${c.targetWeightKg} kg at ${c.weeklyLossKg} kg/week
 
 Write today's debrief.`;
+}
+
+export type WeightCoachContext = {
+  newWeightKg: number;
+  previousWeightKg: number | null;
+  previousLabel: string | null;
+  change7: number | null;
+  change14: number | null;
+  ratePerWeek: number | null;
+  startingWeightKg: number;
+  targetWeightKg: number;
+  weeklyLossKg: number;
+  totalReadings: number;
+  percentToGoal: number;
+};
+
+export function weightPrompt(c: WeightCoachContext): string {
+  const fmt = (v: number | null, unit = "kg") =>
+    v === null ? "not enough data" : `${v > 0 ? "+" : ""}${v} ${unit}`;
+
+  return `NEW READING: ${c.newWeightKg} kg
+Previous reading: ${c.previousWeightKg !== null ? `${c.previousWeightKg} kg (${c.previousLabel})` : "none"}
+Change over ~7 days: ${fmt(c.change7)}
+Change over ~14 days: ${fmt(c.change14)}
+Trend line over last 28 days: ${c.ratePerWeek === null ? "not enough data" : `${c.ratePerWeek} kg/week`}
+
+JOURNEY
+Starting weight: ${c.startingWeightKg} kg
+Target weight: ${c.targetWeightKg} kg
+Lost so far: ${round(c.startingWeightKg - c.newWeightKg, 1)} kg
+Remaining: ${round(Math.max(0, c.newWeightKg - c.targetWeightKg), 1)} kg
+Progress to goal: ${Math.round(c.percentToGoal * 100)}%
+Intended rate: ${c.weeklyLossKg} kg/week
+Total readings logged: ${c.totalReadings}
+
+React to this reading.`;
 }

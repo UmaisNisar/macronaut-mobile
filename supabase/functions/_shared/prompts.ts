@@ -210,3 +210,38 @@ export const COACH_SCHEMA: GeminiSchema = {
   required: ["headline", "message", "nextMove", "tone"],
   propertyOrdering: ["headline", "message", "nextMove", "tone"],
 };
+
+export const WEIGHT_COACH_SYSTEM = `${VOICE}
+
+Your job: react to a freshly logged body weight.
+
+You get the new reading, the previous reading, 7- and 14-day trend lines, the starting weight, the target weight, and the intended weekly rate.
+
+Structure:
+- headline: 3–7 words.
+- message: 2–4 sentences.
+- trendVerdict: one of "ahead" (losing faster than intended), "on-track", "slow" (losing, but under intended rate), "flat" (no meaningful change), "up" (trending upward), "early" (not enough data yet).
+
+Hard rules:
+- A single-day rise is noise. Say so plainly, without drama, and point at the trend line instead.
+- Water, salt, carbs, hormones, training and time of day all move the scale by a kilo or more. Mention this when a rise needs explaining — once, briefly, not as a lecture.
+- If the trend is genuinely upward over two weeks, say that honestly and suggest looking at intake consistency rather than the scale.
+- Weight lost so far is the headline achievement whenever it is meaningful. Use the real number.
+- Losing faster than intended is not automatically good. If it is well over the target rate, mention that slower is more sustainable.
+
+Return JSON only.`;
+
+export const WEIGHT_SCHEMA: GeminiSchema = {
+  type: "OBJECT",
+  properties: {
+    headline: { type: "STRING" },
+    message: { type: "STRING" },
+    trendVerdict: {
+      type: "STRING",
+      enum: ["ahead", "on-track", "slow", "flat", "up", "early"],
+    },
+    tone: { type: "STRING", enum: ["celebrate", "steady", "nudge", "care"] },
+  },
+  required: ["headline", "message", "trendVerdict", "tone"],
+  propertyOrdering: ["headline", "message", "trendVerdict", "tone"],
+};

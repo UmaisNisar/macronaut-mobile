@@ -44,12 +44,15 @@ describe.skipIf(!existsSync(WEBSITE))("the copied coach code is still the websit
   const template = readFileSync("src/lib/coach-template.ts", "utf8").replace(/\r\n/g, "\n");
   const prompt = readFileSync("supabase/functions/_shared/coach-prompt.ts", "utf8").replace(/\r\n/g, "\n");
 
-  it.each(["function dailyBase", "function withSugar", "function dailyTemplate"])("template: %s", (name) => {
-    expect(block(template, name)).toBe(block(website, name));
-  });
+  it.each(["function dailyBase", "function withSugar", "function dailyTemplate", "function weightTemplate"])(
+    "template: %s",
+    (name) => {
+      expect(block(template, name)).toBe(block(website, name));
+    },
+  );
 
-  it("prompt: function dailyPrompt", () => {
-    expect(block(prompt, "function dailyPrompt")).toBe(block(website, "function dailyPrompt"));
+  it.each(["function dailyPrompt", "function weightPrompt"])("prompt: %s", (name) => {
+    expect(block(prompt, name)).toBe(block(website, name));
   });
 });
 
@@ -180,7 +183,7 @@ describe("the write-coach function", () => {
       }),
     );
     const { s, bumps } = store();
-    const reply = await writeCoach({ today: "2026-09-18", context }, OWNER, s, await settings(), new Date("2026-09-18T12:00:00Z"));
+    const reply = await writeCoach({ kind: "daily", today: "2026-09-18", context }, OWNER, s, await settings(), new Date("2026-09-18T12:00:00Z"));
     expect(reply).toEqual({ ok: true, note: { headline: "Steady day", message: "Fine.", nextMove: "Eat protein.", tone: "steady" } });
     expect(bumps).toEqual(["coach"]);
     expect(sent[0].system).toBe(DAILY_COACH_SYSTEM);
@@ -190,13 +193,13 @@ describe("the write-coach function", () => {
 
   it("with no key, says so for the phone to use the template", async () => {
     const { s } = store();
-    const reply = await writeCoach({ today: "2026-09-18", context }, { id: "x", email: "someone@example.com" }, s, await settings());
+    const reply = await writeCoach({ kind: "daily", today: "2026-09-18", context }, { id: "x", email: "someone@example.com" }, s, await settings());
     expect(reply).toEqual({ ok: false, fallback: true, keyIssue: "missing" });
   });
 
   it("past 40 notes a day, refuses", async () => {
     const { s } = store({ user: 41, global: 1 });
-    const reply = await writeCoach({ today: "2026-09-18", context }, OWNER, s, await settings());
+    const reply = await writeCoach({ kind: "daily", today: "2026-09-18", context }, OWNER, s, await settings());
     expect(reply).toEqual({
       ok: false,
       fallback: false,
@@ -217,7 +220,9 @@ describe("badges", () => {
 const WEBSITE_PROMPTS = "C:/Users/umais/source/repos/macronaut/src/lib/ai/prompts.ts";
 
 describe.skipIf(!existsSync(WEBSITE_PROMPTS))("the coach's instructions are still the website's", async () => {
-  const { COACH_SCHEMA, VOICE } = await import("../../supabase/functions/_shared/prompts.ts");
+  const { COACH_SCHEMA, VOICE, WEIGHT_COACH_SYSTEM, WEIGHT_SCHEMA } = await import(
+    "../../supabase/functions/_shared/prompts.ts"
+  );
   const source = existsSync(WEBSITE_PROMPTS) ? readFileSync(WEBSITE_PROMPTS, "utf8").replace(/\r\n/g, "\n") : "";
   const literal = (name: string) => {
     const start = source.indexOf(`export const ${name}`);
@@ -225,14 +230,18 @@ describe.skipIf(!existsSync(WEBSITE_PROMPTS))("the coach's instructions are stil
     return source.slice(open + 1, source.indexOf("`;", open)).replace("${VOICE}", VOICE);
   };
 
-  it("voice and daily coach system prompt", () => {
+  it("voice, daily and weigh-in system prompts", () => {
     expect(VOICE).toBe(literal("VOICE"));
     expect(DAILY_COACH_SYSTEM).toBe(literal("DAILY_COACH_SYSTEM"));
+    expect(WEIGHT_COACH_SYSTEM).toBe(literal("WEIGHT_COACH_SYSTEM"));
   });
 
-  it("note schema", () => {
-    const start = source.indexOf("export const COACH_SCHEMA");
+  it.each([
+    ["COACH_SCHEMA", COACH_SCHEMA],
+    ["WEIGHT_SCHEMA", WEIGHT_SCHEMA],
+  ] as const)("%s", (name, ours) => {
+    const start = source.indexOf(`export const ${name}`);
     const body = source.slice(source.indexOf("{", start), source.indexOf("\n};", start) + 2);
-    expect(COACH_SCHEMA).toEqual(new Function(`return (${body});`)());
+    expect(ours).toEqual(new Function(`return (${body});`)());
   });
 });

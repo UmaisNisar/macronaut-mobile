@@ -113,6 +113,34 @@ export const remote: Remote = {
     return (data ?? []) as Row[];
   },
 
+  async upsertWeight(row) {
+    const { error, status } = await supabase.from("weight_logs").upsert(row, { onConflict: "user_id,logged_on" });
+    if (error) fail("save a weigh-in", error, status);
+  },
+
+  async deleteWeight(date) {
+    const { error, status } = await supabase.from("weight_logs").delete().eq("logged_on", date);
+    if (error) fail("remove a weigh-in", error, status);
+  },
+
+  async setWeightCoach(date, coach) {
+    const { error, status } = await supabase.from("weight_logs").update({ coach }).eq("logged_on", date);
+    if (error) fail("save Momo's note on a weigh-in", error, status);
+  },
+
+  async patchProfile(columns) {
+    // Row-level security leaves exactly one profile this can reach.
+    const { data: who } = await supabase.auth.getUser();
+    if (!who.user) throw new RemoteError("Not signed in.", false);
+    const { error, status } = await supabase.from("profiles").update(columns).eq("id", who.user.id);
+    if (error) fail("update your profile", error, status);
+  },
+
+  async upsertGoal(row) {
+    const { error, status } = await supabase.from("goal_snapshots").upsert(row, { onConflict: "user_id,effective_from" });
+    if (error) fail("save your plan", error, status);
+  },
+
   async upsertDay(row) {
     const { error, status } = await supabase
       .from("daily_logs")

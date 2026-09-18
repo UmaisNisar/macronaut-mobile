@@ -213,16 +213,18 @@ export function Magnet({
   hint,
   color,
   emoji,
+  style,
 }: {
   label: string;
   value: string | number;
   hint?: string;
   color?: string;
   emoji?: string;
+  style?: ViewStyle;
 }) {
   const p = useTheme();
   return (
-    <View style={[styles.magnet, { backgroundColor: color ? mix(color, 14, p.card) : p.muted }]}>
+    <View style={[styles.magnet, { backgroundColor: color ? mix(color, 14, p.card) : p.muted }, style]}>
       <Label style={{ fontSize: 9 }}>{emoji ? `${emoji} ${label}` : label}</Label>
       <Text style={[styles.magnetValue, { color: color ?? p.ink }]}>{value}</Text>
       {hint ? <Text style={[styles.magnetHint, { color: p.inkSoft }]}>{hint}</Text> : null}

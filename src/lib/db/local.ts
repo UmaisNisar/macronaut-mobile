@@ -9,9 +9,11 @@ import {
   type Row,
 } from "@/lib/data/rows";
 import { addDays, type Iso } from "@/lib/date";
+import { computeTargets, round } from "@/lib/nutrition";
 import { dailyColumns, rollUp, targetsForDate } from "@/lib/rollup";
 import type {
   AiCoachNote,
+  AiWeightNote,
   DailyLog,
   FoodEntry,
   GoalSnapshot,
@@ -42,9 +44,14 @@ export type Pull = {
   profile: Row | null;
   goals: Row[];
   weights: Row[];
-  /** The days `food` and `daily` cover — and so the days they replace. */
+  /** The days `food` covers — and so the days it replaces. */
   window: Window;
   food: Row[];
+  /**
+   * The days `daily` covers, when it reaches further back than the meals:
+   * a day's rollup is a small row, and Journey compares two months of them.
+   */
+  dailyWindow?: Window;
   daily: Row[];
   achievements: Row[];
 };
@@ -145,7 +152,7 @@ export async function applyPull(
 
     // Meals and days are replaced inside the window only; older history the
     // phone already holds is left alone.
-    await replaceRange(t, pull.window, pull.food, pull.daily);
+    await replaceRange(t, pull.window, pull.food, pull.daily, pull.dailyWindow);
     // A phone that has not synced for longer than the window has a hole
     // between its old copy and this one, so what it held before no longer
     // counts as complete.
@@ -168,7 +175,13 @@ export async function applyPull(
 }
 
 /** Make a run of days match the server's meals and rollups for them exactly. */
-async function replaceRange(t: RawDriver, { start, end }: Window, food: Row[], daily: Row[]): Promise<void> {
+async function replaceRange(
+  t: RawDriver,
+  { start, end }: Window,
+  food: Row[],
+  daily: Row[],
+  dailyWindow: Window = { start, end },
+): Promise<void> {
   await t.run("DELETE FROM food_entries WHERE log_date BETWEEN ? AND ?", [start, end]);
   for (const f of food) {
     // OR REPLACE: a meal moved from a day outside the range into it keeps
@@ -180,7 +193,7 @@ async function replaceRange(t: RawDriver, { start, end }: Window, food: Row[], d
       JSON.stringify(f),
     ]);
   }
-  await t.run("DELETE FROM daily_logs WHERE log_date BETWEEN ? AND ?", [start, end]);
+  await t.run("DELETE FROM daily_logs WHERE log_date BETWEEN ? AND ?", [dailyWindow.start, dailyWindow.end]);
   for (const d of daily) {
     await t.run("INSERT OR REPLACE INTO daily_logs (id, log_date, row) VALUES (?, ?, ?)", [
       d.id,
@@ -306,12 +319,26 @@ export async function readAchievements(db: Db): Promise<Unlocked[]> {
  * `delete_food` names the meal; `recompute_day` asks for that date's
  * `daily_logs` row to be rebuilt once the meals ahead of it have landed;
  * `set_coach` puts a coach note on a day; `unlock` records a badge.
+ * Weigh-ins are named by their date, which is unique per person — the
+ * server makes their ids, so the phone never needs one: `upsert_weight`,
+ * `delete_weight` and `set_weight_coach`. A weigh-in can move the profile's
+ * current weight (`patch_profile`) and start a new plan (`upsert_goal`).
  * An `error` means the server refused it outright — retrying would only be
  * refused again — so it waits for the person rather than blocking the rest.
  */
 export type OutboxOp = {
   seq: number;
-  op: "add_food" | "delete_food" | "recompute_day" | "set_coach" | "unlock";
+  op:
+    | "add_food"
+    | "delete_food"
+    | "recompute_day"
+    | "set_coach"
+    | "unlock"
+    | "upsert_weight"
+    | "delete_weight"
+    | "set_weight_coach"
+    | "patch_profile"
+    | "upsert_goal";
   ref: string;
   payload: Row | null;
   error: string | null;
@@ -373,6 +400,15 @@ async function reapplyPending(t: RawDriver, at: string): Promise<void> {
   const ops = (await t.all<StoredOp>("SELECT * FROM outbox ORDER BY seq")).map(toOp);
   const dates = new Set<Iso>();
   for (const o of ops) {
+    // Weigh-ins, the profile and plans first, in order: a plan changes the
+    // targets the days below are rebuilt against.
+    if (o.op === "upsert_weight" && o.payload) await putWeight(t, o.payload, at);
+    else if (o.op === "delete_weight") await t.run("DELETE FROM weight_logs WHERE logged_on = ?", [o.ref]);
+    else if (o.op === "set_weight_coach" && o.payload) await putWeightCoach(t, o.ref, o.payload.coach);
+    else if (o.op === "patch_profile" && o.payload) await patchLocalProfile(t, o.payload);
+    else if (o.op === "upsert_goal" && o.payload) await putGoal(t, o.payload);
+  }
+  for (const o of ops) {
     if (o.op === "add_food" && o.payload) {
       await t.run(
         "INSERT OR REPLACE INTO food_entries (id, log_date, created_at, row) VALUES (?, ?, ?, ?)",
@@ -413,6 +449,137 @@ async function putAchievement(t: RawDriver, a: Row): Promise<void> {
     a.unlocked_on,
     JSON.stringify(a),
   ]);
+}
+
+/* ---------------------------------------------------------------- */
+/* Weigh-ins                                                          */
+/* ---------------------------------------------------------------- */
+
+async function putWeight(t: RawDriver, w: Row, at: string): Promise<void> {
+  const [existing] = await t.all<Stored>("SELECT row FROM weight_logs WHERE logged_on = ?", [w.logged_on]);
+  const before = existing ? parse(existing) : null;
+  const row: Row = { ...w, id: before?.id ?? `local-w-${w.logged_on}`, created_at: before?.created_at ?? at };
+  await t.run("DELETE FROM weight_logs WHERE logged_on = ?", [w.logged_on]);
+  await t.run("INSERT INTO weight_logs (id, logged_on, row) VALUES (?, ?, ?)", [row.id, row.logged_on, JSON.stringify(row)]);
+}
+
+async function putWeightCoach(t: RawDriver, date: Iso, coach: AiWeightNote): Promise<void> {
+  const [existing] = await t.all<Stored>("SELECT row FROM weight_logs WHERE logged_on = ?", [date]);
+  if (!existing) return;
+  await t.run("UPDATE weight_logs SET row = ? WHERE logged_on = ?", [JSON.stringify({ ...parse(existing), coach }), date]);
+}
+
+async function patchLocalProfile(t: RawDriver, columns: Row): Promise<void> {
+  const [existing] = await t.all<Stored>("SELECT row FROM profile LIMIT 1");
+  if (!existing) return;
+  const row = { ...parse(existing), ...columns };
+  await t.run("UPDATE profile SET row = ? WHERE id = ?", [JSON.stringify(row), row.id]);
+}
+
+/** A plan by its first day. Queued plans carry no id — the server makes one — so the phone keeps its own. */
+async function putGoal(t: RawDriver, g: Row): Promise<void> {
+  const [existing] = await t.all<Stored>("SELECT row FROM goal_snapshots WHERE effective_from = ?", [g.effective_from]);
+  const before = existing ? parse(existing) : null;
+  const row: Row = {
+    ...g,
+    id: g.id ?? before?.id ?? `local-g-${g.effective_from}`,
+    created_at: g.created_at ?? before?.created_at ?? `${g.effective_from}T00:00:00Z`,
+  };
+  await t.run("DELETE FROM goal_snapshots WHERE effective_from = ?", [g.effective_from]);
+  await t.run("INSERT INTO goal_snapshots (id, effective_from, row) VALUES (?, ?, ?)", [row.id, row.effective_from, JSON.stringify(row)]);
+}
+
+/** Queue a write that only its newest version is worth sending. */
+async function enqueueLatest(t: RawDriver, op: OutboxOp["op"], ref: string, payload: Row, at: string): Promise<void> {
+  await t.run("DELETE FROM outbox WHERE op = ? AND ref = ? AND error IS NULL", [op, ref]);
+  await enqueue(t, op, ref, payload, at);
+}
+
+/** Current weight follows the newest reading, as the website keeps it. */
+async function followLatestWeight(t: RawDriver, at: string): Promise<void> {
+  const [latest] = await t.all<Stored>("SELECT row FROM weight_logs ORDER BY logged_on DESC LIMIT 1");
+  if (!latest) return;
+  const columns = { current_weight_kg: round(Number(parse(latest).weight_kg), 2) };
+  await patchLocalProfile(t, columns);
+  await enqueueLatest(t, "patch_profile", "current_weight_kg", columns, at);
+}
+
+/**
+ * A weigh-in — the website's logWeightAction, on the phone. The reading is
+ * kept by its date; the newest reading becomes the current weight; and if it
+ * is the newest, the plan is worked out again from it and, when the calories
+ * come out different, a new plan starts today and today is scored against it.
+ * Days already logged keep the plan they were scored on.
+ *
+ * Returns the reading before this date, which is what the change is
+ * measured from — never whatever the screen last showed.
+ */
+export async function logWeight(
+  db: Db,
+  input: { owner: string; date: Iso; kg: number; note: string | null; today: Iso; at: string },
+): Promise<{ previousKg: number | null }> {
+  const { owner, date, note, today, at } = input;
+  const kg = round(input.kg, 2);
+  let previousKg: number | null = null;
+  await db.tx(async (t) => {
+    const weights = (await t.all<Stored>("SELECT row FROM weight_logs ORDER BY logged_on")).map((r) => toWeight(parse(r)));
+    previousKg = weights.filter((w) => w.loggedOn < date).at(-1)?.weightKg ?? null;
+
+    const reading = { user_id: owner, logged_on: date, weight_kg: kg, note, coach: null };
+    await putWeight(t, reading, at);
+    await enqueueLatest(t, "upsert_weight", date, reading, at);
+
+    const newest = !weights.some((w) => w.loggedOn > date);
+    if (!newest) return;
+    await followLatestWeight(t, at);
+
+    const [profileRow] = await t.all<Stored>("SELECT row FROM profile LIMIT 1");
+    if (!profileRow) return;
+    const profile = toProfile(parse(profileRow));
+    const goals = (await t.all<Stored>("SELECT row FROM goal_snapshots ORDER BY effective_from")).map((r) => toGoal(parse(r)));
+    const inForce = targetsForDate(goals, profile, today);
+    const retuned = computeTargets({ ...profile, weightKg: kg });
+    if (retuned.calories === inForce.calories) return;
+
+    const goal: Row = {
+      id: goals.find((g) => g.effectiveFrom === today)?.id ?? `local-g-${today}`,
+      user_id: owner,
+      effective_from: today,
+      age: profile.age,
+      gender: profile.gender,
+      height_cm: profile.heightCm,
+      weight_kg: kg,
+      target_weight_kg: profile.targetWeightKg,
+      weekly_loss_kg: profile.weeklyLossKg,
+      activity_level: profile.activityLevel,
+      targets: retuned,
+      created_at: at,
+    };
+    await putGoal(t, goal);
+    const { id: _id, created_at: _created, ...columns } = goal;
+    await enqueueLatest(t, "upsert_goal", today, columns, at);
+    await enqueueRecompute(t, today, at);
+    await recomputeLocalDay(t, today, at);
+  });
+  return { previousKg };
+}
+
+/** Remove a weigh-in; the current weight falls back to the newest one left. */
+export async function deleteWeight(db: Db, date: Iso, at: string): Promise<void> {
+  await db.tx(async (t) => {
+    await t.run("DELETE FROM weight_logs WHERE logged_on = ?", [date]);
+    await t.run("DELETE FROM outbox WHERE op IN ('upsert_weight', 'set_weight_coach') AND ref = ? AND error IS NULL", [date]);
+    await enqueue(t, "delete_weight", date, { logged_on: date }, at);
+    await followLatestWeight(t, at);
+  });
+}
+
+/** Momo's note on a weigh-in, kept with it. */
+export async function saveWeightCoach(db: Db, date: Iso, coach: AiWeightNote, at: string): Promise<void> {
+  await db.tx(async (t) => {
+    await putWeightCoach(t, date, coach);
+    await enqueueLatest(t, "set_weight_coach", date, { coach }, at);
+  });
 }
 
 /**
@@ -534,16 +701,22 @@ export type OutboxState = {
   unsynced: Set<string>;
   /** Meals the server refused, with its reason. */
   refused: Map<string, string>;
+  /** Weigh-ins, by date, the server has not confirmed yet. */
+  weighIns: Set<string>;
   /** Everything still waiting, of any kind. */
   waiting: number;
   /** Of those, the ones a person made: meals added or removed. Notes and badges are made again. */
   changes: number;
 };
 
+/** Writes someone made by hand — the ones signing out would lose. The rest are worked out again. */
+const PERSON_MADE: ReadonlySet<OutboxOp["op"]> = new Set(["add_food", "delete_food", "upsert_weight", "delete_weight"]);
+
 export async function outboxState(db: Db): Promise<OutboxState> {
   const ops = (await db.all<StoredOp>("SELECT * FROM outbox ORDER BY seq")).map(toOp);
   const unsynced = new Set<string>();
   const refused = new Map<string, string>();
+  const weighIns = new Set(ops.filter((o) => o.op === "upsert_weight" && !o.error).map((o) => o.ref));
   for (const o of ops) {
     if (o.op !== "add_food") continue;
     if (o.error) refused.set(o.ref, o.error);
@@ -553,7 +726,8 @@ export async function outboxState(db: Db): Promise<OutboxState> {
   return {
     unsynced,
     refused,
+    weighIns,
     waiting: live.length,
-    changes: live.filter((o) => o.op === "add_food" || o.op === "delete_food").length,
+    changes: live.filter((o) => PERSON_MADE.has(o.op)).length,
   };
 }

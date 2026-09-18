@@ -317,6 +317,11 @@ describe("pull", () => {
       setCoach: unexpected,
       unlock: unexpected,
       searchFood: unexpected,
+      upsertWeight: unexpected,
+      deleteWeight: unexpected,
+      setWeightCoach: unexpected,
+      patchProfile: unexpected,
+      upsertGoal: unexpected,
       ...overrides,
     };
     return { remote, asked };
@@ -328,7 +333,7 @@ describe("pull", () => {
     await pull(db, remote, ME, TODAY, AT);
 
     expect(SYNC_DAYS).toBe(42);
-    expect(asked).toEqual(["food 2026-08-07..2026-09-17", "daily 2026-08-07..2026-09-17"]);
+    expect(asked).toEqual(["food 2026-08-07..2026-09-17", "daily 2026-05-21..2026-09-17"]);
     expect(await readFood(db, TODAY, TODAY)).toHaveLength(2);
   });
 

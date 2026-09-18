@@ -17,6 +17,8 @@ import { dailyColumns, rollUp, targetsForDate } from "@/lib/rollup";
  */
 
 export const SYNC_DAYS = 42;
+/** Days' rollups reach further: Journey sets 60 days against the 60 before. */
+export const DAILY_DAYS = 120;
 
 /** What the phone needs from the server; `data/api.ts` answers it for real. */
 export type Remote = {
@@ -37,6 +39,13 @@ export type Remote = {
   unlock(row: Row): Promise<void>;
   /** Meals whose name contains `term`, newest first. */
   searchFood(term: string, limit: number): Promise<Row[]>;
+  /** A weigh-in by its date: one per person per day, so this replaces any other. */
+  upsertWeight(row: Row): Promise<void>;
+  deleteWeight(date: Iso): Promise<void>;
+  setWeightCoach(date: Iso, coach: unknown): Promise<void>;
+  patchProfile(columns: Row): Promise<void>;
+  /** A plan by the day it starts; one per day, so this replaces any other. */
+  upsertGoal(row: Row): Promise<void>;
 };
 
 /**
@@ -86,15 +95,16 @@ export async function pull(
   now: string = new Date().toISOString(),
 ): Promise<boolean> {
   const window = syncWindow(today);
+  const dailyWindow = { start: addDays(today, -(DAILY_DAYS - 1)), end: today };
   const [profile, goals, weights, food, daily, achievements] = await Promise.all([
     remote.profile(),
     remote.goals(),
     remote.weights(),
     remote.food(window.start, window.end),
-    remote.daily(window.start, window.end),
+    remote.daily(dailyWindow.start, dailyWindow.end),
     remote.achievements(),
   ]);
-  return applyPull(db, { profile, goals, weights, window, food, daily, achievements }, owner, now);
+  return applyPull(db, { profile, goals, weights, window, dailyWindow, food, daily, achievements }, owner, now);
 }
 
 /** The days the calendar shows for a month: the month, and a week either side. */
@@ -158,6 +168,16 @@ export async function push(
         await remote.setCoach(op.ref, { coach, coach_generated_at, coach_signature });
       } else if (op.op === "unlock" && op.payload) {
         await remote.unlock(op.payload);
+      } else if (op.op === "upsert_weight" && op.payload) {
+        await remote.upsertWeight(op.payload);
+      } else if (op.op === "delete_weight") {
+        await remote.deleteWeight(op.ref);
+      } else if (op.op === "set_weight_coach" && op.payload) {
+        await remote.setWeightCoach(op.ref, op.payload.coach);
+      } else if (op.op === "patch_profile" && op.payload) {
+        await remote.patchProfile(op.payload);
+      } else if (op.op === "upsert_goal" && op.payload) {
+        await remote.upsertGoal(op.payload);
       }
       await ack(db, op.seq);
       sent += 1;
