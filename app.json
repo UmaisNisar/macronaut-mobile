@@ -9,7 +9,11 @@
     "userInterfaceStyle": "automatic",
     "ios": {
       "icon": "./assets/expo.icon",
-      "bundleIdentifier": "com.umaisnisar.macronaut"
+      "bundleIdentifier": "com.umaisnisar.macronaut",
+      "infoPlist": {
+        "NSSpeechRecognitionUsageDescription": "Macronaut turns what you say into the words of your meal.",
+        "NSMicrophoneUsageDescription": "Macronaut listens when you tap the microphone, so you can say what you ate."
+      }
     },
     "android": {
       "adaptiveIcon": {
@@ -22,7 +26,9 @@
       "package": "com.umaisnisar.macronaut",
       "permissions": [
         "android.permission.health.READ_WEIGHT",
-        "android.permission.health.WRITE_NUTRITION"
+        "android.permission.health.WRITE_NUTRITION",
+        "android.permission.RECORD_AUDIO",
+        "android.permission.CAMERA"
       ]
     },
     "web": {
@@ -139,6 +145,39 @@
     "experiments": {
       "typedRoutes": true,
       "reactCompiler": true
-    }
+    },
+    "extra": {
+      "router": {},
+      "eas": {
+        "build": {
+          "experimental": {
+            "ios": {
+              "appExtensions": [
+                {
+                  "targetName": "ExpoWidgetsTarget",
+                  "bundleIdentifier": "com.umaisnisar.macronaut.ExpoWidgetsTarget",
+                  "entitlements": {
+                    "com.apple.security.application-groups": [
+                      "group.com.umaisnisar.macronaut"
+                    ]
+                  }
+                },
+                {
+                  "targetName": "ShareExtension",
+                  "bundleIdentifier": "com.umaisnisar.macronaut.share-extension",
+                  "entitlements": {
+                    "com.apple.security.application-groups": [
+                      "group.com.umaisnisar.macronaut"
+                    ]
+                  }
+                }
+              ]
+            }
+          }
+        },
+        "projectId": "1d91a8af-ebd5-4aac-a3f1-3a3dc31c31a5"
+      }
+    },
+    "owner": "netherdrake081"
   }
 }
