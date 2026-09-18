@@ -40,7 +40,8 @@ vi.mock("@/lib/widgets", () => ({ refreshWidgets: async () => undefined }));
 vi.mock("@/lib/health", () => ({ importWeighIns: async () => 0, shareDays: async () => undefined }));
 vi.mock("@/lib/date", async (original) => ({ ...(await original<typeof import("@/lib/date")>()), todayIso: () => TODAY }));
 
-const { syncInBackground } = await import("@/lib/data/headless");
+const { logFromReply, syncInBackground } = await import("@/lib/data/headless");
+const { onDataChanged } = await import("@/lib/data/changes");
 const { claim, logFoods, pendingOps, readFood } = await import("@/lib/db/local");
 const { pull } = await import("@/lib/data/sync");
 const { entriesFromText } = await import("@/lib/logging");
@@ -110,5 +111,32 @@ describe("a sync with no screen", () => {
     server.state.offline = true;
     expect(await syncInBackground()).toBe("failed");
     expect((await pendingOps(db)).map((o) => o.ref)).toContain("waiting");
+  });
+});
+
+describe("a reply to the evening nudge", () => {
+  it("logs the words with no screen, tells an open app, and sends them up", async () => {
+    const db = world.db as Db;
+    let heard = 0;
+    const stop = onDataChanged(() => (heard += 1));
+    const result = await logFromReply("  a banana  ");
+    stop();
+    expect(result).toEqual({ added: [expect.stringMatching(/banana/i)] });
+    expect((await readFood(db, TODAY, TODAY)).map((f) => f.rawInput)).toEqual(["a banana"]);
+    expect(heard).toBe(1);
+    expect([...server.food.values()].map((r) => r.raw_input)).toEqual(["a banana"]);
+  });
+
+  it("keeps the meal for later when there is no signal", async () => {
+    server.state.offline = true;
+    expect(await logFromReply("an apple")).toEqual({ added: [expect.stringMatching(/apple/i)] });
+    expect((await pendingOps(world.db as Db)).some((o) => o.op === "add_food")).toBe(true);
+  });
+
+  it("does nothing for an empty reply, or with no one signed in", async () => {
+    expect(await logFromReply("   ")).toBe("nothing");
+    world.session = null;
+    expect(await logFromReply("a banana")).toBe("nothing");
+    expect(await readFood(world.db as Db, TODAY, TODAY)).toEqual([]);
   });
 });

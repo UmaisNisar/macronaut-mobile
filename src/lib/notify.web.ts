@@ -14,3 +14,5 @@ export async function askToNotify(): Promise<boolean> {
 }
 
 export async function bookReminders(_times: Date[], _message: { title: string; body: string }): Promise<void> {}
+
+export async function confirm(_title: string, _body: string): Promise<void> {}

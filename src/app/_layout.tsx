@@ -24,6 +24,7 @@ import { ToastProvider } from "@/components/toast";
 import { AuthProvider } from "@/lib/auth";
 import { installErrorReporter, reportError } from "@/lib/error-report";
 import { LocalDataProvider } from "@/lib/data/local-data";
+import { useNotificationTaps } from "@/lib/replies";
 import { useTheme } from "@/lib/theme";
 
 // The splash stays up until the fonts are in, so no text is ever drawn in the
@@ -49,6 +50,7 @@ export default function RootLayout() {
   });
   // A font that fails to load is not a reason to show nothing at all.
   const ready = fontsLoaded || Boolean(fontError);
+  useNotificationTaps(ready);
 
   useEffect(() => {
     if (ready) void SplashScreen.hideAsync();

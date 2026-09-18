@@ -4,11 +4,13 @@ import { remote } from "@/lib/data/api";
 import { readMeal } from "@/lib/data/reader";
 import { refreshSurfaces } from "@/lib/data/surfaces";
 import { pull, push } from "@/lib/data/sync";
-import { ownerOf, pendingOps } from "@/lib/db/local";
+import { logFoods, ownerOf, pendingOps, readFood } from "@/lib/db/local";
 import { openLocalDb } from "@/lib/db/open";
-import { todayIso } from "@/lib/date";
+import { addDays, todayIso } from "@/lib/date";
 import { reportError } from "@/lib/error-report";
+import { dataChanged } from "@/lib/data/changes";
 import { importWeighIns } from "@/lib/health";
+import { entriesFromReading } from "@/lib/logging";
 import { drainPhotos, readPhotoQueue } from "@/lib/photo-queue";
 import { supabase } from "@/lib/supabase/client";
 
@@ -54,4 +56,33 @@ export async function syncInBackground(): Promise<HeadlessResult> {
   } finally {
     await refreshSurfaces(db);
   }
+}
+
+/**
+ * Log words typed into a notification's reply box, with no screen: read by
+ * the model where there is signal, from your history and the food table
+ * where there is not — exactly as the composer would — then sent up.
+ */
+export async function logFromReply(text: string): Promise<{ added: string[] } | { error: string } | "nothing"> {
+  const words = text.trim();
+  if (!words) return "nothing";
+  const { data } = await supabase.auth.getSession();
+  const userId = data.session?.user.id;
+  if (!userId) return "nothing";
+  const db = await openLocalDb();
+  if ((await ownerOf(db)) !== userId) return "nothing";
+
+  const today = todayIso();
+  const reading = await readMeal({ kind: "text", text: words, today });
+  if ("error" in reading) return reading;
+  const history = "unreachable" in reading || !reading.ok ? await readFood(db, addDays(today, -180), today) : [];
+  const now = new Date().toISOString();
+  const logged = entriesFromReading(words, reading, { owner: userId, date: today, now, newId: randomUUID }, history);
+  if ("error" in logged) return logged;
+  await logFoods(db, logged.rows, now);
+  dataChanged();
+  // Up now if there is signal; if not, the next sync takes it.
+  await push(db, remote, userId).catch(() => undefined);
+  await refreshSurfaces(db);
+  return { added: logged.rows.map((r) => String(r.name)) };
 }

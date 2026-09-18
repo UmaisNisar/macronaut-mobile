@@ -62,6 +62,7 @@ import { askToNotify, canNotify, notificationsSupported } from "@/lib/notify";
 import { refreshSurfaces } from "@/lib/data/surfaces";
 import { startBackgroundSync, stopBackgroundSync } from "@/lib/background";
 import { importWeighIns } from "@/lib/health";
+import { onDataChanged } from "@/lib/data/changes";
 import { dismissFailedPhotos, drainPhotos, queuePhoto, readPhotoQueue } from "@/lib/photo-queue";
 import { accountCall, readMeal, writeCoach, writeReport, writeWeightCoach, type KeyStatus } from "@/lib/data/reader";
 import { toFood } from "@/lib/data/rows";
@@ -321,6 +322,16 @@ export function LocalDataProvider({ children }: { children: ReactNode }) {
       live = false;
     };
   }, [opened, userId, sync]);
+
+  // A reply to a notification logged something while this was open.
+  useEffect(
+    () =>
+      onDataChanged(() => {
+        setRevision((r) => r + 1);
+        void sync();
+      }),
+    [sync],
+  );
 
   useEffect(() => {
     const sub = AppState.addEventListener("change", (state) => {
