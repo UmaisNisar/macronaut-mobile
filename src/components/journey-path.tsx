@@ -14,16 +14,22 @@ import { FONT, GLIDE, useTheme } from "@/lib/theme";
 /**
  * The journey as a road — the website's JourneyPath. The travelled stretch is
  * solid candy, the rest a dotted trail, and Momo stands where you are on it.
- * Same curve and geometry as the site's SVG; the words and Momo are real
- * text and views laid over it, as they are over the site's.
+ * The words and Momo are real text and views laid over it, as they are over
+ * the site's.
+ *
+ * The road runs *downhill*: the weight on the chip falls as you walk, so a
+ * road climbing to the goal read backwards. It is the site's curve mirrored
+ * (y' = 318 - y), which keeps its gentle S, with the box taller than the
+ * site's 230 so Momo — a fixed 62px tall whatever the width — still has room
+ * above the high end of the road on a narrow phone.
  */
 
 const W = 720;
-const H = 230;
-const P0 = { x: 62, y: 168 };
-const P1 = { x: 250, y: 196 };
-const P2 = { x: 470, y: 74 };
-const P3 = { x: 656, y: 104 };
+const H = 300;
+const P0 = { x: 62, y: 150 };
+const P1 = { x: 250, y: 122 };
+const P2 = { x: 470, y: 244 };
+const P3 = { x: 656, y: 214 };
 const PATH = `M ${P0.x} ${P0.y} C ${P1.x} ${P1.y}, ${P2.x} ${P2.y}, ${P3.x} ${P3.y}`;
 
 function cubic(t: number) {
@@ -97,8 +103,8 @@ export function JourneyPath({ journey, units }: { journey: Journey; units: UnitS
                 {/* road already walked */}
                 <Path path={svgPath(PATH)} style="stroke" strokeWidth={14} strokeCap="round" start={0} end={walked}>
                   <LinearGradient
-                    start={vec(P0.x, 196)}
-                    end={vec(P3.x, 74)}
+                    start={vec(P0.x, 122)}
+                    end={vec(P3.x, 244)}
                     colors={[p.violet, p.sky, p.mint]}
                     positions={[0, 0.6, 1]}
                   />
